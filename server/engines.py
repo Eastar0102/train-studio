@@ -101,6 +101,7 @@ class GPTSoVITS(Engine):
     can_clone = can_train = has_base = True
     license_note = "MIT"
     train_time = "약 10~40분 (데이터 양에 따라)"
+    disk_gb = 3   # checkpoints plus the features GPT-SoVITS extracts while training
     stages = [["데이터 분석", 0, 22], ["음색 익히기 (SoVITS)", 22, 62], ["말투 익히기 (GPT)", 62, 100]]
     PORT = 9880
     # v2Pro base weights, relative to the GPT-SoVITS folder
@@ -109,6 +110,7 @@ class GPTSoVITS(Engine):
     _proc = None
     _adopted = False
     _lock = threading.Lock()
+    _speak_lock = threading.Lock()   # one sentence at a time: loading weights and speaking must not interleave
     _loaded = {}
 
     @staticmethod
@@ -238,21 +240,24 @@ class GPTSoVITS(Engine):
         settings = config.load_settings()
         root = self._root(settings)
         GPTSoVITS.PORT = int(settings["engines"]["gpt_sovits"].get("port") or 9880)
-        self._ensure_server(settings)
-        for role, path in self._pair(model, opts, root).items():
-            key = "set_gpt_weights" if role == "gpt" else "set_sovits_weights"
-            if self._loaded.get(key) != path:
-                self._get("/" + key, {"weights_path": path})
-                self._loaded[key] = path
         ref = model.get("ref") or {}
         if not ref.get("path"):
             raise RuntimeError("참고할 목소리 문장이 없어요. 데이터를 골라 주세요.")
         lang = settings.get("language", "ko")
-        audio = self._get("/tts", {
-            "text": text, "text_lang": lang, "ref_audio_path": ref["path"],
-            "prompt_text": ref.get("text", ""), "prompt_lang": lang,
-            "speed_factor": opts.get("speed", 1.0), "media_type": "wav",
-        })
+        # the server holds one pair of weights at a time; without the lock, a sentence asked for
+        # while another checkpoint is loading (e.g. during the automatic check) is read in the wrong voice
+        with self._speak_lock:
+            self._ensure_server(settings)
+            for role, path in self._pair(model, opts, root).items():
+                key = "set_gpt_weights" if role == "gpt" else "set_sovits_weights"
+                if self._loaded.get(key) != path:
+                    self._get("/" + key, {"weights_path": path})
+                    self._loaded[key] = path
+            audio = self._get("/tts", {
+                "text": text, "text_lang": lang, "ref_audio_path": ref["path"],
+                "prompt_text": ref.get("text", ""), "prompt_lang": lang,
+                "speed_factor": opts.get("speed", 1.0), "media_type": "wav",
+            })
         Path(out_path).write_bytes(audio)
         return out_path
 

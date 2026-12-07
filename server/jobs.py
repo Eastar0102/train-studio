@@ -25,6 +25,19 @@ from .store import new_id, write_json, read_json
 PY = sys.executable
 
 
+def keep_awake(on):
+    """Stop Windows from going to sleep while a job runs (a sleeping PC pauses a long training).
+    Applies to the calling thread: the job runner thread, which lives as long as the app."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
+    except Exception:
+        pass
+
+
 class Job:
     def __init__(self, kind, title, cmd, cwd=None, env=None, meta=None, on_done=None, before=None):
         self.id = new_id("job-")
@@ -171,6 +184,10 @@ class JobManager:
                 j.update(status="failed", error="앱이 꺼져서 멈췄어요.", eta_sec=None)
                 write_json(p, j)
 
+    def active(self):
+        """Jobs queued or running, newest first (to warn before the app is closed)."""
+        return [j for j in self.jobs.values() if j.status in ("queued", "running", "paused")]
+
     def busy_gpu(self):
         return any(j.status in ("running", "paused") for j in self.jobs.values())
 
@@ -189,11 +206,15 @@ class JobManager:
                 while not self.queue:
                     self.cv.wait()
                 job = self.queue.popleft()
+            keep_awake(True)
             try:
                 self._run(job)
             except Exception as e:  # keep the runner alive for the next job
                 job.status, job.error = "failed", f"작업 관리 중 문제가 생겼어요: {e}"
                 job.save()
+            with self.cv:
+                if not self.queue:
+                    keep_awake(False)
 
     def _run(self, job):
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **(job.env or {}))

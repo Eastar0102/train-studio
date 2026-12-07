@@ -566,6 +566,12 @@ def train(req: TrainReq):
     if not info["can_train"]:
         shutil.rmtree(d)
         err(400, f"{eng.name}: {info['note']}")
+    need = getattr(eng, "disk_gb", 0)
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if free < need:   # fail now, not after half an hour when a checkpoint cannot be written
+        shutil.rmtree(d)
+        err(400, f"저장 공간이 부족해요. 학습에는 {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요. "
+                 "내 모델에서 안 쓰는 모델을 지우거나 ‘정리’로 중간 결과를 지워 주세요.")
     if not clips:
         shutil.rmtree(d)
         err(400, "학습에 쓸 문장이 없어요. 데이터를 정리했는지 확인해 주세요.")

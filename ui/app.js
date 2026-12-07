@@ -90,6 +90,12 @@ async function loadAll() {
     S.model = (ready || engineById('demo') || engines[0]).id;
   }
   for (const d of datasets) if (d.status === 'preparing' && d.prepare_job) S.prepJobs[d.id] = { id: d.prepare_job };
+  // a training still running (the window was reloaded): show its progress again
+  const running = models.find((m) => m.status === 'training' && m.job_id);
+  if (running && !S.trainJob) {
+    const job = await api(`/api/jobs/${running.job_id}`).catch(() => null);
+    if (job && ['queued', 'running', 'paused'].includes(job.status)) Object.assign(S, { trainJob: job, step: 3, model: running.engine });
+  }
 }
 async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
 async function refreshModels() { S.models = await api('/api/models'); }
@@ -214,6 +220,21 @@ const A = {
   },
   playResult: () => play(S.result.url, 'result'),
   compare: (name) => speakAndPlay(name, S.text, 'cmp:' + name),
+  watch: async (mid) => {
+    const m = S.models.find((x) => x.id === mid);
+    try {
+      S.trainJob = await api(`/api/jobs/${m.job_id}`);
+      Object.assign(S, { view: 'tts', step: 3, model: m.engine });
+      render();
+    } catch (e) { fail(e); }
+  },
+  askRename: (mid) => { S.confirm = { id: mid, what: 'rename' }; render(); setTimeout(() => { const el = document.getElementById('rename-' + mid); if (el) { el.focus(); el.select(); } }); },
+  doRename: async (mid) => {
+    const el = document.getElementById('rename-' + mid);
+    const name = el && el.value.trim();
+    if (!name) return toast('이름을 입력해 주세요');
+    try { await api(`/api/models/${mid}`, { method: 'PATCH', body: { name } }); S.confirm = null; await refreshModels(); render(); } catch (e) { fail(e); }
+  },
   askDelete: (mid) => { S.confirm = { id: mid, what: 'del' }; render(); },
   askTidy: (mid) => { S.confirm = { id: mid, what: 'tidy' }; render(); },
   cancelConfirm: () => { S.confirm = null; render(); },
@@ -862,7 +883,8 @@ function step4() {
       <div><div class="small">${esc(src)} · ${esc(engineById(m.engine)?.name || m.engine)}</div><h2>${esc(m.name)}</h2></div>
       ${isDemo ? `<div class="note"><span style="color:var(--accent)">${I.info}</span><span>데모 엔진은 진짜 목소리 대신 흐름 확인용 소리를 만들어요. 체크포인트가 뒤로 갈수록 소리가 깨끗해져요.</span></div>` : ''}
       <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)">읽을 문장
-        <textarea class="field" id="speak-text" rows="3" data-input="text">${esc(S.text)}</textarea></label>
+        <textarea class="field" id="speak-text" rows="3" maxlength="500" data-input="text" data-enter="generate">${esc(S.text)}</textarea>
+        <span class="small" id="speak-count" style="align-self:flex-end">${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기</span></label>
       <div role="group" aria-label="말 빠르기" style="display:flex;flex-direction:column;gap:6px"><span class="small">말 빠르기</span><div class="chips">${speeds}</div></div>
       <div><button class="btn primary" data-act="generate" ${S.generating ? 'disabled' : ''}>${S.generating ? '만드는 중…' : '목소리 만들기'}</button></div>
       ${S.result ? `<div class="result"><button class="round fill" data-act="playResult" aria-label="결과 듣기">${S.playing === 'result' ? I.pause : I.play}</button>
@@ -901,6 +923,10 @@ function modelsPage() {
     const canTidy = m.status === 'ready' && cks > keepN;
     const retryable = ['failed', 'canceled', 'interrupted'].includes(m.status) && m.source === 'train';
     let tail;
+    if (S.confirm && S.confirm.id === m.id && S.confirm.what === 'rename') {
+      return `<div class="listrow" style="padding:12px 14px;flex-wrap:wrap"><input class="field" style="flex:1 1 240px;height:36px" id="rename-${m.id}" value="${esc(m.name)}" aria-label="새 이름" data-enter="doRename" data-arg="${m.id}">
+        <button class="btn sm primary" data-act="doRename" data-arg="${m.id}">저장</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></div>`;
+    }
     if (S.confirm && S.confirm.id === m.id) {
       const del = S.confirm.what === 'del';
       tail = `<span class="small" style="color:var(--ink)">${del ? `정말 지울까요? 이 모델의 파일${m.size_mb ? `(${fmtMB(m.size_mb)})` : ''}과 만든 음성이 모두 지워지고 되돌릴 수 없어요.`
@@ -909,6 +935,7 @@ function modelsPage() {
         <button class="btn ghost sm" data-act="cancelConfirm">취소</button>`;
     } else {
       tail = `<span class="pill ${st[0]}">${st[1]}</span>
+      ${m.status === 'training' && m.job_id ? `<button class="btn sm" data-act="watch" data-arg="${m.id}">진행 보기</button>` : ''}
       ${m.report ? `<button class="btn ghost sm" data-act="report" data-arg="${m.id}">학습 결과</button>` : ''}
       ${retryable ? `<button class="btn sm" data-act="retry" data-arg="${m.id}">다시 학습</button>` : ''}
       ${canTidy ? `<button class="btn ghost sm" data-act="askTidy" data-arg="${m.id}" title="쓰지 않는 중간 결과를 지워 공간을 확보해요">정리</button>` : ''}
@@ -916,7 +943,7 @@ function modelsPage() {
       ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="toTry" data-arg="${m.id}">써보기</button>` : ''}
       ${m.status !== 'training' ? `<button class="btn ghost sm" style="color:var(--bad)" data-act="askDelete" data-arg="${m.id}" aria-label="${esc(m.name)} 지우기">지우기</button>` : ''}`;
     }
-    return `<div class="listrow" style="padding:12px 14px;flex-wrap:wrap"><span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><b>${esc(m.name)}</b>
+    return `<div class="listrow" style="padding:12px 14px;flex-wrap:wrap"><span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><span style="display:flex;gap:6px;align-items:center"><b>${esc(m.name)}</b><button class="btn ghost sm" style="height:auto;padding:0 4px;font-size:12px;color:var(--muted)" data-act="askRename" data-arg="${m.id}" aria-label="${esc(m.name)} 이름 바꾸기">이름 바꾸기</button></span>
       <span class="small">${src} · ${esc(engineById(m.engine)?.name || m.engine || '종류 모름')} · ${new Date(m.created * 1000).toLocaleString('ko-KR')}${m.size_mb ? ' · ' + fmtMB(m.size_mb) : ''}${m.continued_from ? ` · ‘${esc(m.continued_from.name)}’에서 이어서` : ''}</span></span>
       ${tail}</div>`;
   }).join('');
@@ -960,6 +987,10 @@ function render() {
     llm: () => soonPage('LLM · 대화 모델', '말투, 업무, 지식을 학습시키는 대화 모델'),
     stt: () => soonPage('STT · 음성 인식', '내 목소리와 전문 용어를 잘 알아듣는 받아쓰기 모델') }[S.view]();
   document.getElementById('app').innerHTML = `<div class="shell">${sidebar()}<main>${page}</main></div>`;
+  const j = S.trainJob;
+  document.title = j && j.status === 'running' ? `${Math.floor(j.pct)}% 학습 중 · 학습 스튜디오`
+    : j && j.status === 'paused' ? `일시정지 · 학습 스튜디오`
+    : j && j.status === 'done' ? '학습 완료 · 학습 스튜디오' : '학습 스튜디오';
   if (focusId) {
     const el = document.getElementById(focusId);
     if (el) { el.focus(); if (sel && 'setSelectionRange' in el) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* number inputs */ } }
@@ -975,7 +1006,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('input', (ev) => {
   const t = ev.target, k = t.dataset.input;
-  if (k === 'text') S.text = t.value;
+  if (k === 'text') { S.text = t.value; const c = document.getElementById('speak-count'); if (c) c.textContent = `${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기`; }
   else if (k === 'trainName') S.trainName = t.value;
   else if (k === 'epochs') S.epochs = Math.max(1, Math.min(100, parseInt(t.value, 10) || 8));
 });
@@ -995,6 +1026,15 @@ document.addEventListener('change', async (ev) => {
       if (k === 'clipInc') render();
     } catch (e) { fail(e); }
   }
+});
+// Enter in a one-line field / Ctrl+Enter in a text box runs its action
+document.addEventListener('keydown', (ev) => {
+  const t = ev.target, act = t.dataset && t.dataset.enter;
+  if (!act || ev.key !== 'Enter' || ev.isComposing) return;
+  if (t.tagName === 'TEXTAREA' && !(ev.ctrlKey || ev.metaKey)) return;
+  if (act === 'generate' && S.generating) return;
+  ev.preventDefault();
+  Promise.resolve(A[act](t.dataset.arg)).catch(fail);
 });
 for (const type of ['dragover', 'dragleave', 'drop']) {
   document.addEventListener(type, (ev) => {

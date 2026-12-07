@@ -4,6 +4,7 @@ python run.py            desktop window (pywebview)
 python run.py --browser  open in the default web browser instead
 python run.py --server   API + UI only, no window (for development)
 """
+import os
 import socket
 import sys
 import threading
@@ -22,6 +23,23 @@ def free_port(preferred=8765):
     with socket.socket() as s:
         s.bind((HOST, 0))
         return s.getsockname()[1]
+
+
+def may_close(window=None):
+    """Closing the window stops every job. Ask first if something is still running."""
+    from server.jobs import manager
+    act = manager.active()
+    if not act:
+        return True
+    names = "\n".join("· " + j.title for j in act[:4])
+    msg = (f"아직 진행 중인 작업이 있어요.\n{names}\n\n"
+           "지금 닫으면 작업이 멈추고, 학습은 처음부터 다시 해야 해요. 그래도 닫을까요?")
+    if os.name == "nt":
+        import ctypes
+        MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, MB_TOPMOST, IDYES = 0x4, 0x30, 0x100, 0x40000, 6
+        return ctypes.windll.user32.MessageBoxW(None, msg, "학습 스튜디오",
+                                                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST) == IDYES
+    return bool(window and window.create_confirmation_dialog("학습 스튜디오", msg))
 
 
 def main():
@@ -44,7 +62,8 @@ def main():
         except KeyboardInterrupt:
             return
     import webview
-    webview.create_window("학습 스튜디오", url, width=1360, height=900, min_size=(900, 640))
+    window = webview.create_window("학습 스튜디오", url, width=1360, height=900, min_size=(900, 640))
+    window.events.closing += lambda: may_close(window)   # returning False keeps the window open
     webview.start()
 
 
