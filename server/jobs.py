@@ -4,10 +4,13 @@ Workers talk to us on stdout. A line starting with "@@" is a JSON event:
   @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}
   @@{"type": "checkpoint", "name": "50%", "pct": 50, "path": "..."}
   @@{"type": "result", "data": {...}}
+  @@{"type": "info", "data": {...}}                    settings the worker chose (shown in the report)
+  @@{"type": "metric", "x": 120, "values": {"gpt_loss": 1.2}}   a point on each named curve
 Every other line is kept as the job's log.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -35,6 +38,28 @@ class Job:
         self.paused_total, self._paused_at = 0.0, None
         self.log = deque(maxlen=400)
         self.proc = None
+        self.info, self.metrics, self.latest = {}, {}, {}   # metrics: name -> [[x, y], ...]
+        self.stage_times = []                               # [[stage, started_at], ...]
+        self.gpu = {"peak_mb": 0, "util_sum": 0, "samples": 0, "total_mb": 0}
+
+    MAX_POINTS = 600
+
+    def add_metric(self, x, values):
+        for k, v in values.items():
+            if v is None:
+                continue
+            pts = self.metrics.setdefault(k, [])
+            pts.append([x, v])
+            if len(pts) > self.MAX_POINTS:  # keep the whole curve, at half the resolution
+                self.metrics[k] = pts[::2]
+            self.latest[k] = v
+
+    def gpu_summary(self):
+        g = self.gpu
+        if not g["samples"]:
+            return None
+        return {"peak_gb": round(g["peak_mb"] / 1024, 1), "total_gb": round(g["total_mb"] / 1024, 1),
+                "avg_util": round(g["util_sum"] / g["samples"])}
 
     def eta_sec(self):
         if self.status != "running" or not self.started or self.pct < 2:
@@ -49,6 +74,8 @@ class Job:
             "checkpoints": self.checkpoints, "result": self.result, "error": self.error,
             "meta": self.meta, "created": self.created, "started": self.started, "ended": self.ended,
             "log_tail": list(self.log)[-30:],
+            "info": self.info, "metrics": self.metrics, "latest": self.latest,
+            "stage_times": self.stage_times, "gpu": self.gpu_summary(),
         }
 
     def save(self):
@@ -151,6 +178,8 @@ class JobManager:
         log_file = open(config.JOBS / f"{job.id}.log", "a", encoding="utf-8")
         job.status, job.started, job.stage = "running", time.time(), "시작하는 중"
         job.save()
+        if job.kind == "train":
+            threading.Thread(target=self._sample_gpu, args=(job,), daemon=True).start()
         try:
             job.proc = subprocess.Popen(
                 job.cmd, cwd=job.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -199,12 +228,39 @@ class JobManager:
         if t == "progress":
             job.pct = float(ev.get("pct", job.pct))
             job.stage = ev.get("stage", job.stage)
+            if not job.stage_times or job.stage_times[-1][0] != job.stage:
+                job.stage_times.append([job.stage, time.time()])
+        elif t == "metric":
+            job.add_metric(ev.get("x", 0), ev.get("values") or {})
+        elif t == "info":
+            job.info.update(ev.get("data") or {})
         elif t == "checkpoint":
             job.checkpoints.append({k: ev[k] for k in ("name", "pct", "path") if k in ev})
         elif t == "result":
             job.result = ev.get("data")
         elif t == "error":
             job.error = ev.get("message")
+
+    @staticmethod
+    def _sample_gpu(job):
+        """Peak memory and average load while a training job runs (for the report)."""
+        exe = shutil.which("nvidia-smi")
+        if not exe:
+            return
+        while job.status in ("running", "paused"):
+            try:
+                out = subprocess.run([exe, "--query-gpu=memory.used,memory.total,utilization.gpu",
+                                      "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+                used, total, util = [float(x) for x in out.splitlines()[0].split(",")]
+                if job.status == "running":
+                    g = job.gpu
+                    g["peak_mb"], g["total_mb"] = max(g["peak_mb"], used), total
+                    g["util_sum"] += util
+                    g["samples"] += 1
+            except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+                return
+            time.sleep(3)
 
     @staticmethod
     def _explain(job):

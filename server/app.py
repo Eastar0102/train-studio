@@ -19,6 +19,14 @@ from .store import inside, new_id, read_json, safe_name, write_json
 app = FastAPI(title="학습 스튜디오")
 
 
+@app.middleware("http")
+async def no_stale_ui(request, call_next):
+    """The UI files change with app updates; make the window always load the current ones."""
+    resp = await call_next(request)
+    resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
 def err(code, msg):
     raise HTTPException(code, msg)
 
@@ -322,6 +330,42 @@ def pick_reference(clips):
     return {"path": best["path"], "text": best["text"], "clip": best["id"], "dataset": best["dataset"]}
 
 
+def _thin(points, n=160):
+    if len(points) <= n:
+        return points
+    step = len(points) / n
+    return [points[int(i * step)] for i in range(n)] + [points[-1]]
+
+
+def build_report(job, model, d):
+    """What the finished (or stopped) run did, kept with the model so it can be read later."""
+    pub = job.public()
+    end = pub["ended"] or time.time()
+    stages = []
+    for i, (name, t0) in enumerate(pub["stage_times"]):
+        t1 = pub["stage_times"][i + 1][1] if i + 1 < len(pub["stage_times"]) else end
+        if name not in ("시작하는 중", "완료"):
+            stages.append([name, round(t1 - t0)])
+    summary = {}
+    for k, pts in pub["metrics"].items():
+        ys = [p[1] for p in pts]
+        if len(ys) >= 2:
+            k3 = max(1, min(3, len(ys) // 4))   # average a few points at each end: single steps are noisy
+            summary[k] = {"first": sum(ys[:k3]) / k3, "last": sum(ys[-k3:]) / k3,
+                          "best": min(ys) if not k.endswith("acc") else max(ys), "points": len(ys)}
+    size = sum(f.stat().st_size for f in (d / "weights").rglob("*") if f.is_file()) if (d / "weights").exists() else 0
+    names = [(read_json(config.DATASETS / ds / "dataset.json") or {}).get("name", ds) for ds in model.get("datasets", [])]
+    return {
+        "status": pub["status"], "error": pub["error"], "engine": model["engine"],
+        "started": pub["started"], "ended": end,
+        "duration_sec": round(end - (pub["started"] or end) - job.paused_total),
+        "stages": stages, "settings": pub["info"],
+        "data": {"clips": model.get("clip_count"), "sec": model.get("train_sec"), "datasets": names},
+        "metrics": {k: _thin(v) for k, v in pub["metrics"].items()}, "summary": summary,
+        "checkpoints": len(pub["checkpoints"]), "size_mb": round(size / 1024 ** 2), "gpu": pub["gpu"],
+    }
+
+
 @app.post("/api/train")
 def train(req: TrainReq):
     eng = ENGINES.get(req.engine)
@@ -358,6 +402,7 @@ def train(req: TrainReq):
         mm = read_json(d / "model.json")
         mm["status"] = {"done": "ready", "canceled": "canceled"}.get(job.status, "failed")
         mm["checkpoints"] = job.checkpoints
+        mm["report"] = build_report(job, mm, d)
         write_json(d / "model.json", mm)
 
     m["status"] = "training"

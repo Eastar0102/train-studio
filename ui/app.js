@@ -67,7 +67,7 @@ const S = {
   mode: null, epochs: 8, adv: false, trainName: '', showLog: false,
   trainJob: null, prepJobs: {},
   active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장이에요.', speed: 1.0, result: null, generating: false,
-  playing: null, cache: {},
+  playing: null, cache: {}, showReport: false, hover: null,
 };
 const player = new Audio();
 player.onended = () => { S.playing = null; render(); };
@@ -160,6 +160,8 @@ const A = {
   },
   resetTrain: () => { S.trainJob = null; render(); },
   toggleLog: () => { S.showLog = !S.showLog; render(); },
+  toggleReport: () => { S.showReport = !S.showReport; render(); },
+  report: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; S.showReport = true; render(); },
   playCk: (name) => speakAndPlay(name, '안녕하세요. 학습 중간에 저장된 목소리예요.', 'ck:' + name),
   toTry: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; render(); },
   speed: (v) => { S.speed = Number(v); render(); },
@@ -504,9 +506,150 @@ function step3() {
     <div class="right"><button class="btn primary" data-act="start" ${S.mode ? '' : 'disabled'}>${S.mode === 'clone' ? '바로 만들기' : '학습 시작'}</button></div></div>`;
 }
 
+// ------------------------------------------------------------------ metrics & report
+// What each curve means, in words a first-time user can follow. Technical name kept for experts.
+const METRIC = {
+  sovits_mel: { label: '음색 차이', tech: 'SoVITS mel 손실', hint: '만든 소리가 원래 목소리와 얼마나 다른지예요. 낮을수록 좋아요.', low: true },
+  gpt_loss: { label: '말투 오차', tech: 'GPT 손실', hint: '다음에 올 소리를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
+  gpt_acc: { label: '말투 정확도', tech: 'GPT top-3 정확도', hint: '다음 소리를 세 번 안에 맞히는 비율이에요. 높을수록 좋아요.', pct: true },
+  loss: { label: '오차', tech: 'loss', hint: '학습이 잘될수록 낮아져요.', low: true },
+  acc: { label: '정확도', tech: 'accuracy', hint: '학습이 잘될수록 높아져요.', pct: true },
+};
+const SETTING = [
+  ['version', '엔진'], ['gpu_name', '그래픽카드'], ['lang', '언어'],
+  ['base_sovits', '시작한 음색 모델'], ['base_gpt', '시작한 말투 모델'],
+  ['epochs_sovits', '음색 학습 반복 (SoVITS epoch)'], ['epochs_gpt', '말투 학습 반복 (GPT epoch)'], ['epochs', '반복 횟수 (epoch)'], ['steps', '학습 단계 수'],
+  ['batch', '한 번에 보는 문장 수 (batch)'], ['lr_sovits', '음색 학습률'], ['lr_gpt', '말투 학습률'], ['lr', '학습률'],
+  ['text_low_lr_rate', '문장 부분 학습률 비율'], ['lora_rank', 'LoRA rank'],
+  ['save_every_sovits', '음색 중간 저장 간격 (epoch)'], ['save_every_gpt', '말투 중간 저장 간격 (epoch)'],
+];
+const fmtNum = (v, pct) => (v == null ? '-' : pct ? (v * 100).toFixed(1) + '%' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('ko-KR') : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(3));
+const fmtDur = (sec) => {
+  sec = Math.max(0, Math.round(sec || 0));
+  if (sec < 60) return `${sec}초`;
+  if (sec < 3600) return `${Math.floor(sec / 60)}분 ${sec % 60}초`;
+  return `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분`;
+};
+const CHARTS = {};   // chart id -> {key, pts}, so hover can redraw one chart without a full render
+
+function chartSvg(id) {
+  const { key, pts } = CHARTS[id];
+  const meta = METRIC[key] || { label: key };
+  const W = 340, H = 132, L = 46, R = 10, T = 10, B = 20;
+  if (pts.length < 2) return `<div class="empty small" style="height:${H}px;display:grid;place-items:center">점이 더 쌓이면 그래프가 그려져요</div>`;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pad = (y1 - y0) * 0.08 || Math.abs(y1) * 0.05 || 1; y0 -= pad; y1 += pad;
+  const X = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const path = (arr) => arr.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  // single steps are noisy: draw the raw values faintly and a smoothed trend on top
+  const smooth = pts.length > 8;
+  let ema = ys[0];
+  const a = Math.min(0.5, 4 / pts.length + 0.08);
+  const trend = smooth ? pts.map((p) => [p[0], (ema = ema + a * (p[1] - ema))]) : pts;
+  const d = path(trend);
+  const raw = smooth ? `<path d="${path(pts)}" fill="none" stroke="var(--accent-line)" stroke-width="1.5" stroke-linejoin="round"/>` : '';
+  const grid = [0, 0.5, 1].map((f) => {
+    const v = y0 + (y1 - y0) * (1 - f), y = T + f * (H - T - B);
+    return `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/>
+      <text x="${L - 6}" y="${y + 3.5}" text-anchor="end" font-size="10" fill="var(--faint)">${fmtNum(v, meta.pct)}</text>`;
+  }).join('');
+  const last = pts[pts.length - 1], lastT = trend[trend.length - 1];
+  let hover = '';
+  const h = S.hover && S.hover.id === id ? pts[Math.min(S.hover.i, pts.length - 1)] : null;
+  if (h) {
+    const hx = X(h[0]), hy = Y(h[1]), label = `${fmtNum(h[1], meta.pct)} · ${Math.round(h[0])}번째`;
+    const tw = label.length * 6.4 + 14, tx = Math.min(Math.max(hx - tw / 2, L), W - R - tw);
+    hover = `<line x1="${hx}" x2="${hx}" y1="${T}" y2="${H - B}" stroke="var(--line2)" stroke-width="1"/>
+      <circle cx="${hx}" cy="${hy}" r="4.5" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>
+      <rect x="${tx}" y="${T}" width="${tw}" height="20" rx="5" fill="var(--ink)"/>
+      <text x="${tx + tw / 2}" y="${T + 14}" text-anchor="middle" font-size="11" fill="#fff">${label}</text>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(meta.label)} 변화: ${fmtNum(pts[0][1], meta.pct)}에서 ${fmtNum(last[1], meta.pct)}">
+    ${grid}${raw}<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${h ? '' : `<circle cx="${X(lastT[0])}" cy="${Y(lastT[1])}" r="4" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>`}
+    <text x="${L}" y="${H - 5}" font-size="10" fill="var(--faint)">학습 시작</text>
+    <text x="${W - R}" y="${H - 5}" font-size="10" fill="var(--faint)" text-anchor="end">${h ? '' : id.startsWith('l-') ? '지금' : '끝'}</text>${hover}</svg>`;
+}
+
+function metricCard(id, key, pts, sum) {
+  const meta = METRIC[key];
+  CHARTS[id] = { key, pts };
+  const now = sum ? sum.last : pts.length ? pts[pts.length - 1][1] : null;
+  const rows = pts.length > 1 ? pts.filter((_, i) => i % Math.ceil(pts.length / 12) === 0 || i === pts.length - 1)
+    .map((p) => `<tr><td>${Math.round(p[0])}</td><td>${fmtNum(p[1], meta.pct)}</td></tr>`).join('') : '';
+  return `<div class="metric">
+    <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><b>${meta.label}</b><span class="small" style="font-size:11px">${meta.tech}</span>
+      <span class="metric-now">${fmtNum(now, meta.pct)}</span></div>
+    <div class="small">${meta.hint}${pts.length > 8 ? ' 진한 선은 흐름, 연한 선은 매 단계 값이에요.' : ''}</div>
+    <div class="chart" data-chart="${id}">${chartSvg(id)}</div>
+    ${rows ? `<details class="small"><summary>숫자로 보기</summary><table class="kv"><tr><th>학습 단계</th><th>값</th></tr>${rows}</table></details>` : ''}</div>`;
+}
+
+function metricGrid(prefix, metrics, summary) {
+  const keys = Object.keys(METRIC).filter((k) => (metrics[k] || []).length);
+  if (!keys.length) return '';
+  return `<div class="metrics">${keys.map((k) => metricCard(prefix + k, k, metrics[k], summary && summary[k])).join('')}</div>`;
+}
+
+function liveTiles(j) {
+  const g = S.gpu;
+  const elapsed = j.started ? (Date.now() / 1000 - j.started) : 0;
+  const tiles = [
+    ['지난 시간', fmtDur(elapsed)],
+    ['남은 시간', j.eta_sec == null ? '계산 중' : '약 ' + fmtDur(j.eta_sec)],
+    ['지금 하는 일', esc(j.stage)],
+    ['그래픽카드', g ? `${g.used_gb} / ${g.total_gb}GB${g.util != null ? ` · ${g.util}%` : ''}` : '-'],
+  ];
+  return `<div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+}
+
+function reportView(rep, prefix) {
+  if (!rep) return '';
+  const st = rep.settings || {};
+  const totalSec = rep.duration_sec || 1;
+  const reps = st.epochs_sovits != null ? `음색 ${st.epochs_sovits}회 · 말투 ${st.epochs_gpt}회` : st.epochs != null ? `${st.epochs}회` : '-';
+  const tiles = [
+    ['걸린 시간', fmtDur(rep.duration_sec)],
+    ['학습한 데이터', `문장 ${rep.data.clips ?? '-'}개 · ${fmtLen(rep.data.sec || 0)}`],
+    ['반복 횟수', reps],
+    ['중간 결과', `${rep.checkpoints}개`],
+    ['모델 크기', rep.size_mb ? (rep.size_mb >= 1024 ? (rep.size_mb / 1024).toFixed(1) + 'GB' : rep.size_mb + 'MB') : '-'],
+    ['그래픽카드 메모리 최대 (다른 프로그램 포함)', rep.gpu ? `${rep.gpu.peak_gb} / ${rep.gpu.total_gb}GB · 평균 ${rep.gpu.avg_util}%` : '-'],
+  ];
+  const changes = Object.keys(METRIC).filter((k) => rep.summary[k]).map((k) => {
+    const m = METRIC[k], s = rep.summary[k];
+    const diff = s.last - s.first;
+    const rel = s.first ? Math.abs(diff / s.first) * 100 : 0;
+    const better = m.low ? diff < 0 : diff > 0;
+    const flat = rel < 1;
+    const word = flat ? '거의 그대로예요' : better ? '좋아졌어요' : '나빠졌어요';
+    const amount = m.pct ? `${Math.abs(diff * 100).toFixed(1)}%p` : `${rel.toFixed(0)}%`;
+    return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column"><b style="font-weight:500">${m.label}</b><span class="small">${m.low ? '낮을수록 좋아요' : '높을수록 좋아요'}</span></span>
+      <span class="small" style="font-variant-numeric:tabular-nums">${fmtNum(s.first, m.pct)} → <b style="color:var(--ink)">${fmtNum(s.last, m.pct)}</b></span>
+      <span class="pill ${flat ? '' : better ? 'ok' : 'warn'}">${flat ? '' : better ? '▲ ' : '▼ '}${flat ? word : `${amount} ${word}`}</span></div>`;
+  }).join('');
+  const stages = (rep.stages || []).map(([n, sec]) => `<div class="stagebar"><span>${esc(n)}</span><i><em style="width:${Math.max(1, (sec / totalSec) * 100)}%"></em></i><b>${fmtDur(sec)}</b></div>`).join('');
+  const settings = SETTING.filter(([k]) => st[k] != null && st[k] !== '').map(([k, l]) => `<tr><th>${l}</th><td>${esc(st[k])}</td></tr>`).join('');
+  const when = rep.started ? new Date(rep.started * 1000).toLocaleString('ko-KR') : '';
+  return `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 결과</h2><span class="small">${when}${rep.status !== 'done' ? ' · 끝까지 하지 못했어요' : ''}</span></div>
+    <div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+    ${changes ? `<div><h3>얼마나 좋아졌나요</h3><div class="small" style="margin-bottom:6px">학습 처음과 끝 몇 단계의 평균을 비교했어요. 숫자는 참고용이고, 실제 품질은 직접 들어보는 게 가장 정확해요.</div>${changes}</div>` : ''}
+    ${metricGrid(prefix, rep.metrics || {}, rep.summary)}
+    <div class="row" style="gap:24px">
+      ${stages ? `<div style="flex:1 1 280px"><h3>단계별 시간</h3>${stages}</div>` : ''}
+      <div style="flex:1 1 280px"><h3>학습 설정</h3><table class="kv">${settings}
+        <tr><th>사용한 데이터</th><td>${esc((rep.data.datasets || []).join(', ') || '-')}</td></tr></table></div>
+    </div></section>`;
+}
+
 function trainProgress() {
   const j = S.trainJob;
   const done = j.status === 'done', failed = j.status === 'failed', canceled = j.status === 'canceled';
+  const finished = done || failed || canceled;
+  const rep = finished ? (S.models.find((x) => x.id === j.meta.model_id) || {}).report : null;
   const title = done ? '학습 완료' : failed ? '학습이 멈췄어요' : canceled ? '학습을 중단했어요' : j.status === 'paused' ? '일시정지됨' : j.status === 'queued' ? '순서를 기다리는 중' : '목소리를 익히는 중';
   const eng = engineById((j.meta && j.meta.engine) || effEngineId());
   const stages = ((eng && eng.stages) || [['준비', 0, 10], ['학습', 10, 100]]).map(([l, a, b]) => {
@@ -525,6 +668,7 @@ function trainProgress() {
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
       <div class="bar big" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%;background:${done ? 'var(--ok)' : 'var(--accent)'}"></i></div>
       <div style="display:flex;flex-direction:column;gap:10px">${stages}</div>
+      ${!done && !failed && !canceled ? liveTiles(j) : ''}
       ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났어요. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기 →</button></div>` : ''}
       ${failed ? `<div class="banner bad"><span style="flex:1">${esc(j.error || '알 수 없는 문제')}</span><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${canceled ? `<div><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
@@ -536,7 +680,9 @@ function trainProgress() {
         ${S.showLog ? `<div class="log" style="margin-top:8px">${esc(j.log_tail.join('\n')) || '아직 기록이 없어요'}</div>` : ''}</div>
     </section>
     <aside class="card tight col-side"><h2>중간 결과 들어보기</h2>
-      <p class="sub" style="margin:0">학습 중간에 저장된 목소리를 미리 들어볼 수 있어요. 충분히 좋으면 일찍 멈춰도 돼요.</p>${cks}</aside></div>`;
+      <p class="sub" style="margin:0">학습 중간에 저장된 목소리를 미리 들어볼 수 있어요. 충분히 좋으면 일찍 멈춰도 돼요.</p>${cks}</aside></div>
+    ${finished ? reportView(rep, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>실시간 지표</h2><span class="small">1초마다 새로 그려요 · 그래프 위에 마우스를 올리면 값이 보여요</span></div>
+      ${metricGrid('l-', j.metrics || {}) || '<div class="empty small">데이터 분석이 끝나고 학습이 시작되면 그래프가 여기에 그려져요.</div>'}</section>`}`;
 }
 
 function step4() {
@@ -558,6 +704,7 @@ function step4() {
       <span class="small" style="color:var(--accent)">${S.playing === key + ':loading' ? '만드는 중…' : S.playing === key ? '재생 중' : ''}</span></div>`;
   }).join('');
   const src = { train: '학습한 모델', clone: '빠른 복제', imported: '불러온 모델' }[m.source] || m.source;
+  const repBlock = m.report ? `<div><button class="btn ghost sm" style="padding:0" data-act="toggleReport" aria-expanded="${S.showReport}">${S.showReport ? '▾' : '▸'} 학습 결과 보기 (설정 · 지표)</button></div>${S.showReport ? reportView(m.report, 'm-') : ''}` : '';
   return `<div class="row"><section class="card col-main">
       <div><div class="small">${esc(src)} · ${esc(engineById(m.engine)?.name || m.engine)}</div><h2>${esc(m.name)}</h2></div>
       ${isDemo ? `<div class="note"><span style="color:var(--accent)">${I.info}</span><span>데모 엔진은 진짜 목소리 대신 흐름 확인용 소리를 만들어요. 체크포인트가 뒤로 갈수록 소리가 깨끗해져요.</span></div>` : ''}
@@ -576,6 +723,7 @@ function step4() {
         <button class="btn" style="justify-content:flex-start" data-act="reveal">${I.folder}만든 음성 폴더 열기</button>
         <p class="small">모델 파일 내보내기와 다른 프로그램 연결(로컬 서버)은 다음 업데이트에서 들어가요.</p></section>
     </aside></div>
+  ${repBlock}
   <div class="actions"><button class="btn" data-act="step" data-arg="1">← 새로 만들기</button></div>`;
 }
 
@@ -593,6 +741,7 @@ function modelsPage() {
     return `<div class="listrow" style="padding:12px 14px"><span style="flex:1;display:flex;flex-direction:column;gap:2px"><b>${esc(m.name)}</b>
       <span class="small">${src} · ${esc(engineById(m.engine)?.name || m.engine || '종류 모름')} · ${new Date(m.created * 1000).toLocaleString('ko-KR')}</span></span>
       <span class="pill ${st[0]}">${st[1]}</span>
+      ${m.report ? `<button class="btn ghost sm" data-act="report" data-arg="${m.id}">학습 결과</button>` : ''}
       ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="toTry" data-arg="${m.id}">써보기</button>` : ''}</div>`;
   }).join('');
   return `<div><h1>내 모델</h1><p class="lead">만들거나 불러온 모델이 모두 여기 있어요.</p></div>
@@ -683,6 +832,21 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
     }
   });
 }
+// chart hover: redraw only the chart under the mouse
+document.addEventListener('mousemove', (ev) => {
+  const el = ev.target.closest && ev.target.closest('[data-chart]');
+  const id = el && el.dataset.chart;
+  if (!id) { if (S.hover) { const prev = document.querySelector(`[data-chart="${S.hover.id}"]`); S.hover = null; if (prev && CHARTS[prev.dataset.chart]) prev.innerHTML = chartSvg(prev.dataset.chart); } return; }
+  const c = CHARTS[id];
+  if (!c || c.pts.length < 2) return;
+  const r = el.getBoundingClientRect();
+  const f = Math.max(0, Math.min(1, ((ev.clientX - r.left) / r.width * 340 - 46) / (340 - 46 - 10)));
+  const xs = c.pts.map((p) => p[0]), x = xs[0] + f * (xs[xs.length - 1] - xs[0]);
+  let i = 0; for (let k = 1; k < xs.length; k++) if (Math.abs(xs[k] - x) < Math.abs(xs[i] - x)) i = k;
+  if (S.hover && S.hover.id === id && S.hover.i === i) return;
+  S.hover = { id, i };
+  el.innerHTML = chartSvg(id);
+});
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 

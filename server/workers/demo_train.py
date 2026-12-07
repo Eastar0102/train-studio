@@ -3,6 +3,8 @@
 python -m server.workers.demo_train <model_dir> <manifest.json> <epochs>
 """
 import json
+import math
+import random
 import sys
 import time
 from pathlib import Path
@@ -20,12 +22,19 @@ def main(model_dir, manifest, epochs):
     ck_dir = model_dir / "checkpoints"
     ck_dir.mkdir(parents=True, exist_ok=True)
     steps = 200
+    emit(type="info", data={"version": "데모 엔진", "epochs": epochs, "batch": 4, "lr": 0.0001,
+                            "steps": steps, "gpu_name": "없음 (흉내만 내요)"})
+    rnd = random.Random(len(clips))
     marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}
     for i in range(1, steps + 1):
         time.sleep(0.15)
         pct = i / steps * 100
         stage = "데이터 준비" if pct <= 10 else "음색 익히기" if pct <= 80 else "발음 다듬기"
         loss = 2.4 * (0.985 ** i) + 0.3
+        if pct > 10:  # curves only once "training" starts, like a real run
+            acc = 0.25 + 0.6 * (1 - math.exp(-i / 70))
+            emit(type="metric", x=i, values={"loss": round(loss * (1 + rnd.uniform(-0.08, 0.08)), 4),
+                                             "acc": round(min(0.99, acc + rnd.uniform(-0.03, 0.03)), 4)})
         if i % 10 == 0:
             print(f"step {i}/{steps}  loss {loss:.3f}")
         emit(type="progress", pct=pct, stage=stage)

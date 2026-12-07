@@ -72,10 +72,10 @@ class Runner:
             line = line.rstrip()
             if not line or "\r" in line:
                 continue
-            print(line, flush=True)
             tail = (tail + [line])[-20:]
-            if on_line:
-                on_line(line)
+            if on_line and on_line(line):   # handler consumed it (e.g. a progress-bar redraw)
+                continue
+            print(line, flush=True)
         code = p.wait()
         stop.set()
         if code != 0:
@@ -94,6 +94,16 @@ def free_vram_gb():
     except Exception:
         pass
     return 0.0
+
+
+def gpu_name():
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return torch.cuda.get_device_name(0)
+    except Exception:
+        pass
+    return "CPU"
 
 
 def main(model_dir, manifest, epochs):
@@ -115,6 +125,15 @@ def main(model_dir, manifest, epochs):
     s1_epochs = s1_every * (s1_epochs // s1_every)
     batch = max(1, min(8, int(free_vram_gb() // 2)))
     print(f"문장 {len(clips)}개 · SoVITS {s2_epochs}회 · GPT {s1_epochs}회 · batch {batch}", flush=True)
+    # each SoVITS log also draws spectrogram images, so log only a few times per epoch.
+    # The bucket sampler makes ~3x more (smaller) batches than clips/batch suggests.
+    s2_steps = 3 * -(-len(clips) // batch)
+    s2_log_every = max(2, min(100, s2_steps // 6))
+    emit(type="info", data={
+        "version": f"GPT-SoVITS {VERSION}", "base_sovits": Path(PRE_S2G).name, "base_gpt": Path(PRE_S1).name,
+        "epochs_sovits": s2_epochs, "epochs_gpt": s1_epochs, "batch": batch,
+        "save_every_sovits": s2_every, "save_every_gpt": s1_every, "lang": lang, "gpu_name": gpu_name(),
+    })
 
     work = model_dir / "gsv"
     wav_dir, exp = work / "wavs", work / "exp"
@@ -186,15 +205,36 @@ def main(model_dir, manifest, epochs):
     # ---- SoVITS (timbre)
     s2 = json.loads(s2_base.read_text(encoding="utf-8"))
     s2["train"].update(batch_size=batch, epochs=s2_epochs, text_low_lr_rate=0.4, pretrained_s2G=PRE_S2G,
+                       log_interval=s2_log_every,
                        pretrained_s2D=PRE_S2D, if_save_latest=True, if_save_every_weights=True,
                        save_every_epoch=s2_every, gpu_numbers="0", grad_ckpt=False, lora_rank="32")
     s2["model"]["version"] = VERSION
     s2["data"]["exp_dir"] = s2["s2_ckpt_dir"] = str(exp)
     s2["save_weight_dir"] = str(sov_dir)
     s2["name"], s2["version"] = EXP, VERSION
+    emit(type="info", data={"lr_sovits": s2["train"]["learning_rate"], "lora_rank": s2["train"]["lora_rank"],
+                            "text_low_lr_rate": s2["train"]["text_low_lr_rate"]})
     s2_cfg = work / "s2.json"
     s2_cfg.write_text(json.dumps(s2), encoding="utf-8")
     train_log = exp / "train.log"
+
+    s2_epoch = [0]
+
+    def s2_line(line):
+        m = re.search(r"Train Epoch: (\d+)", line)
+        if m:
+            s2_epoch[0] = int(m.group(1))
+            return False
+        m = re.search(r"INFO:exp:\[([-\d.e, +]+)\]$", line)
+        if m:
+            try:
+                d, g, fm, mel, kl_ssl, kl, step, _lr = [float(x) for x in m.group(1).split(",")]
+            except ValueError:
+                return False
+            emit(type="metric", x=int(step), values={
+                "sovits_mel": round(mel, 4), "sovits_gen": round(g + fm + mel + kl_ssl + kl, 4),
+                "sovits_disc": round(d, 4)})
+        return False
 
     def s2_progress():
         for p in new_files(sov_dir, "*.pth"):
@@ -208,7 +248,7 @@ def main(model_dir, manifest, epochs):
         return (max(done) if done else 0) / s2_epochs
 
     r.run("GPT_SoVITS/s2_train.py", args=("--config", str(s2_cfg)), lo=22, hi=62,
-          stage="음색 익히기 (SoVITS)", watch=s2_progress)
+          stage="음색 익히기 (SoVITS)", watch=s2_progress, on_line=s2_line)
     s2_progress()
     sov_final = max(sov_dir.glob("*.pth"), key=lambda p: p.stat().st_mtime, default=None)
     if not sov_final:
@@ -222,14 +262,32 @@ def main(model_dir, manifest, epochs):
     s1["train_semantic_path"] = str(exp / "6-name2semantic.tsv")
     s1["train_phoneme_path"] = str(exp / "2-name2text.txt")
     s1["output_dir"] = str(exp / f"logs_s1_{VERSION}")
+    emit(type="info", data={"lr_gpt": s1["optimizer"]["lr"]})
     s1_cfg = work / "s1.yaml"
     s1_cfg.write_text(yaml.dump(s1, default_flow_style=False, allow_unicode=True), encoding="utf-8")
     s1_epoch = [0]
+    s1_seen = {"key": None, "epoch_vals": []}
 
     def s1_line(line):
-        m = re.search(r"Epoch (\d+):", line)
-        if m:
-            s1_epoch[0] = max(s1_epoch[0], int(m.group(1)))
+        m = re.search(r"Epoch (\d+):\s+\d+%.*?\|\s*(\d+)/(\d+)", line)
+        if not m:
+            return False
+        e, i, per = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if e > s1_epoch[0] and s1_seen["epoch_vals"]:   # lightning counts from 0: a new epoch began
+            v = s1_seen["epoch_vals"]
+            print(f"GPT {s1_epoch[0] + 1}/{s1_epochs}회: 오차 {sum(x[0] for x in v) / len(v):.1f}, "
+                  f"정확도 {100 * sum(x[1] for x in v) / len(v):.1f}%", flush=True)
+            s1_seen["epoch_vals"] = []
+        s1_epoch[0] = max(s1_epoch[0], e)
+        loss = re.search(r"total_loss_step=([\d.e+-]+)", line)
+        acc = re.search(r"top_3_acc_step=([\d.e+-]+)", line)
+        key = (e, i)
+        if loss and acc and key != s1_seen["key"]:
+            s1_seen["key"] = key
+            lv, av = float(loss.group(1)), float(acc.group(1))
+            s1_seen["epoch_vals"].append((lv, av))
+            emit(type="metric", x=e * per + i, values={"gpt_loss": round(lv, 2), "gpt_acc": round(av, 4)})
+        return True   # progress-bar redraws would flood the log
 
     def s1_progress():
         for p in new_files(gpt_dir, "*.ckpt"):
@@ -242,6 +300,10 @@ def main(model_dir, manifest, epochs):
     r.run("GPT_SoVITS/s1_train.py", args=("--config_file", str(s1_cfg)), lo=62, hi=99,
           stage="말투 익히기 (GPT)", watch=s1_progress, on_line=s1_line)
     s1_progress()
+    if s1_seen["epoch_vals"]:
+        v = s1_seen["epoch_vals"]
+        print(f"GPT {s1_epoch[0] + 1}/{s1_epochs}회: 오차 {sum(x[0] for x in v) / len(v):.1f}, "
+              f"정확도 {100 * sum(x[1] for x in v) / len(v):.1f}%", flush=True)
     if not list(gpt_dir.glob("*.ckpt")):
         fail("GPT 학습 결과 파일이 만들어지지 않았어요.")
 
