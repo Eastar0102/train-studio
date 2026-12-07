@@ -32,6 +32,7 @@ function toast(msg) {
 const fail = (e) => toast(e.message || String(e));
 
 const I = {
+  trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   wave: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>',
   home: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
@@ -216,6 +217,16 @@ const A = {
   askDelete: (mid) => { S.confirm = { id: mid, what: 'del' }; render(); },
   askTidy: (mid) => { S.confirm = { id: mid, what: 'tidy' }; render(); },
   cancelConfirm: () => { S.confirm = null; render(); },
+  askDeleteDs: (id) => { S.confirm = { id, what: 'ds' }; render(); },
+  doDeleteDs: async (id) => {
+    try {
+      const r = await api(`/api/datasets/${id}`, { method: 'DELETE' });
+      S.picked.delete(id); delete S.clips[id];
+      S.confirm = null; await Promise.all([refreshDatasets(), refreshModels()]);
+      toast((r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.') + (r.models_kept ? ` 이 데이터로 만든 모델 ${r.models_kept}개는 그대로 쓸 수 있어요.` : ''));
+      render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
   doDelete: async (mid) => {
     try {
       const r = await api(`/api/models/${mid}`, { method: 'DELETE' });
@@ -444,9 +455,17 @@ function step1() {
   const dsRows = S.datasets.length ? S.datasets.map((d) => {
     const on = S.picked.has(d.id);
     const st = d.status === 'prepared' ? ['ok', `정리 완료 · ${d.clip_count}문장`] : d.status === 'preparing' ? ['run', '정리 중'] : ['', '정리 필요'];
+    if (S.confirm && S.confirm.id === d.id) {
+      const used = d.used_by || [];
+      return `<div class="ds confirm" role="group" aria-label="${esc(d.name)} 지우기 확인"><span class="meta"><b>‘${esc(d.name)}’를 지울까요?</b>
+        <span class="small">녹음 파일과 정리한 문장${d.size_mb ? `(${fmtMB(d.size_mb)})` : ''}이 모두 지워지고 되돌릴 수 없어요.
+        ${used.length ? `이 데이터로 만든 모델 ${used.length}개(${esc(used.slice(0, 3).join(', '))}${used.length > 3 ? ' 등' : ''})는 그대로 쓸 수 있지만, 이 데이터로 다시 학습하거나 이어서 학습할 수는 없어요.` : ''}</span></span>
+        <button class="btn sm danger" data-act="doDeleteDs" data-arg="${d.id}">지우기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></div>`;
+    }
     return `<label class="ds ${on ? 'on' : ''}"><input type="checkbox" ${on ? 'checked' : ''} data-change="toggleDs" data-arg="${d.id}">
-      <span class="meta"><b>${esc(d.name)}</b><span class="small">파일 ${d.files.length}개 · ${new Date(d.created * 1000).toLocaleDateString('ko-KR')} 만듦</span></span>
-      <span class="pill ${st[0]}">${st[1]}</span><span class="len">${fmtLen(dsLen(d))}</span></label>`;
+      <span class="meta"><b>${esc(d.name)}</b><span class="small">파일 ${d.files.length}개 · ${new Date(d.created * 1000).toLocaleDateString('ko-KR')} 만듦${d.size_mb ? ' · ' + fmtMB(d.size_mb) : ''}${(d.used_by || []).length ? ` · 모델 ${d.used_by.length}개에 씀` : ''}</span></span>
+      <span class="pill ${st[0]}">${st[1]}</span><span class="len">${fmtLen(dsLen(d))}</span>
+      ${d.status !== 'preparing' ? `<button class="iconbtn" data-act="askDeleteDs" data-arg="${d.id}" aria-label="${esc(d.name)} 지우기" title="이 데이터 지우기">${I.trash}</button>` : ''}</label>`;
   }).join('') : '<div class="empty">아직 올린 데이터가 없어요. 오른쪽 위 "새 데이터 올리기"로 녹음 파일을 넣어 주세요.</div>';
 
   const upload = S.showUpload ? `<div class="drop" data-drop="audio">

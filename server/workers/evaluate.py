@@ -124,7 +124,10 @@ def main(mid):
         emit(type="progress", pct=80, stage="목소리 닮은 정도 확인")
         gsv_root, gsv_py = os.environ.get("GSV_ROOT"), os.environ.get("GSV_PYTHON")
         refs = [c["path"] for c in sorted(read_json(d / "train_clips.json", []),
-                                          key=lambda c: (bool(c.get("flags")), -c.get("snr", 0)))[:8]]
+                                          key=lambda c: (bool(c.get("flags")), -c.get("snr", 0)))
+                if Path(c["path"]).exists()][:8]
+        if not refs and (model.get("ref") or {}).get("path"):   # training data was deleted: the kept reference clip
+            refs = [model["ref"]["path"]]
         if gsv_root and gsv_py and refs:
             job = out_dir / "_sim.json"
             job.write_text(json.dumps({"refs": refs, "items": [f for r in rows for f in r["files"]]}), encoding="utf-8")

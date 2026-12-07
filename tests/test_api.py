@@ -94,3 +94,26 @@ def test_demo_training_flow(server, home):
 def test_bad_ids_do_not_escape_the_data_folder(server):
     assert requests.get(f"{server}/api/models/..%2F..%2Fsettings").status_code == 404
     assert requests.get(f"{server}/api/outputs/x/..%2F..%2Fsettings.json").status_code == 404
+
+
+def test_deleting_data_keeps_models_working(server, home):
+    ds = make_prepared_dataset(server, home)
+    r = requests.post(f"{server}/api/train", json={"name": "데이터 삭제 후", "engine": "demo", "dataset_ids": [ds],
+                                                   "mode": "train", "epochs": 2}).json()
+    mid = r["model"]["id"]
+    wait_job(server, r["job"]["id"])
+    for _ in range(100):   # let the checkpoint check finish; deleting waits for nothing of ours
+        m = requests.get(f"{server}/api/models/{mid}").json()
+        if m.get("evaluation"):
+            break
+        time.sleep(0.3)
+    listed = next(d for d in requests.get(f"{server}/api/datasets").json() if d["id"] == ds)
+    assert listed["used_by"] == ["데이터 삭제 후"] and listed["size_mb"] >= 0
+
+    d = requests.delete(f"{server}/api/datasets/{ds}")
+    assert d.ok and d.json()["models_kept"] == 1
+    assert not (home / "datasets" / ds).exists()
+    m = requests.get(f"{server}/api/models/{mid}").json()
+    assert m["ref"]["path"].endswith("ref.wav") and (home / "models" / mid / "ref.wav").exists()
+    assert requests.post(f"{server}/api/models/{mid}/speak", json={"text": "아직 말할 수 있어요"}).ok
+    assert requests.delete(f"{server}/api/datasets/{ds}").status_code == 404

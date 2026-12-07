@@ -105,19 +105,22 @@ def ds_dir(ds_id):
     return d
 
 
-def ds_public(meta):
+def ds_public(meta, models=None):
     meta = dict(meta)
     meta["raw_sec"] = round(sum(f["dur"] for f in meta.get("files", [])), 1)
+    if models is not None:
+        meta["size_mb"] = dir_mb(config.DATASETS / meta["id"])
+        meta["used_by"] = [m["name"] for m in models if meta["id"] in (m.get("datasets") or [])]
     return meta
 
 
 @app.get("/api/datasets")
 def list_datasets():
-    out = []
+    out, models = [], all_models()
     for p in config.DATASETS.glob("*/dataset.json"):
         m = read_json(p)
         if m:
-            out.append(ds_public(m))
+            out.append(ds_public(m, models))
     return sorted(out, key=lambda m: -m["created"])
 
 
@@ -167,9 +170,29 @@ async def upload_files(ds_id: str, files: List[UploadFile] = File(...)):
 
 @app.delete("/api/datasets/{ds_id}")
 def delete_dataset(ds_id: str):
+    """Delete recordings and clips. Models trained on them keep working: each one's reference
+    clip (used when speaking) is copied into the model folder first."""
     d = ds_dir(ds_id)
-    shutil.rmtree(d)
-    return {"ok": True}
+    meta = read_json(d / "dataset.json") or {}
+    job = meta.get("prepare_job") and manager.get(meta["prepare_job"])
+    if meta.get("status") == "preparing" and job and job.get("status") in ("queued", "running", "paused"):
+        err(409, "정리하는 중인 데이터예요. 끝나거나 중단한 뒤에 지워 주세요.")
+    users = [m for m in all_models() if ds_id in (m.get("datasets") or [])]
+    for m in users:
+        why = busy(m)
+        if why:
+            err(409, f"‘{m['name']}’ 모델이 이 데이터를 쓰고 있어요. " + why)
+    root = d.resolve()
+    for m in users:
+        ref = m.get("ref") or {}
+        if ref.get("path") and root in Path(ref["path"]).resolve().parents and Path(ref["path"]).exists():
+            md = config.MODELS / m["id"]
+            shutil.copyfile(ref["path"], md / "ref.wav")
+            m["ref"] = {**ref, "path": str(md / "ref.wav"), "dataset": None}
+            write_json(md / "model.json", m)
+    freed = dir_mb(d)
+    shutil.rmtree(d, ignore_errors=True)
+    return {"ok": True, "freed_mb": freed, "models_kept": len(users)}
 
 
 @app.post("/api/datasets/{ds_id}/prepare")
