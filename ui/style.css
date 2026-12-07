@@ -171,3 +171,17 @@ table.kv td { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wr
 .stagebar i { height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; display: block; }
 .stagebar em { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 .stagebar b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink2); }
+
+/* recommendation */
+.advice { border-color: var(--accent-line); }
+.advice.earlier, .advice.more { box-shadow: 0 0 0 3px var(--accent-soft); }
+.advice-icon { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 18px; font-weight: 700; }
+.advice.done .advice-icon { background: var(--ok-soft); color: var(--ok); }
+.evtable td, .evtable th { white-space: nowrap; }
+.evtable th { width: auto; }
+.evtable .num { text-align: right; font-variant-numeric: tabular-nums; }
+.evtable tr.best td { background: var(--ok-soft); }
+.plays { display: inline-flex; gap: 4px; }
+.round.sm { width: 28px; height: 28px; }
+.round.sm svg { width: 12px; height: 12px; }
+.notes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }

@@ -226,11 +226,14 @@ class GPTSoVITS(Engine):
     def train_job(self, model_dir, manifest, params):
         settings = config.load_settings()
         root = self._root(settings)
-        return {
-            "args": ["-m", "server.workers.gsv_train", str(model_dir), str(manifest), str(params.get("epochs", 8))],
-            "env": {"GSV_ROOT": str(root), "GSV_PYTHON": self._python(settings, root),
-                    "STUDIO_LANG": settings.get("language", "ko")},
-        }
+        env = {"GSV_ROOT": str(root), "GSV_PYTHON": self._python(settings, root),
+               "STUDIO_LANG": settings.get("language", "ko")}
+        base = params.get("base")
+        if base:   # continue from another model: its preferred (or last) checkpoint, or imported weights
+            start = self._pair(base, {"checkpoint": base.get("preferred"), "checkpoints": base.get("checkpoints")}, root)
+            env.update(GSV_START_SOVITS=start["sovits"], GSV_START_GPT=start["gpt"])
+        return {"args": ["-m", "server.workers.gsv_train", str(model_dir), str(manifest), str(params.get("epochs", 8))],
+                "env": env}
 
 
 class Planned(Engine):

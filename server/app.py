@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import audio, config, weights
+from . import advice, audio, config, weights
 from .engines import ENGINES
 from .jobs import manager
 from .store import inside, new_id, read_json, safe_name, write_json
@@ -22,9 +22,14 @@ app = FastAPI(title="학습 스튜디오")
 @app.middleware("http")
 async def no_stale_ui(request, call_next):
     """The UI files change with app updates; make the window always load the current ones."""
+    global SELF_URL
+    SELF_URL = str(request.base_url)
     resp = await call_next(request)
     resp.headers.setdefault("Cache-Control", "no-cache")
     return resp
+
+
+SELF_URL = None   # this server's address, learned from the first request (workers call back into it)
 
 
 def err(code, msg):
@@ -248,6 +253,7 @@ def get_model(mid: str):
 class ModelPatch(BaseModel):
     name: Optional[str] = None
     arch: Optional[str] = None
+    preferred: Optional[str] = None   # checkpoint to speak with by default; "" = the last one
 
 
 @app.patch("/api/models/{mid}")
@@ -260,6 +266,10 @@ def patch_model(mid: str, body: ModelPatch):
         if body.arch not in ENGINES:
             err(400, "알 수 없는 모델 종류예요")
         m["arch"] = m["engine"] = body.arch
+    if body.preferred is not None:
+        if body.preferred and body.preferred not in [c["name"] for c in m.get("checkpoints", [])]:
+            err(400, "그런 중간 결과가 없어요")
+        m["preferred"] = body.preferred or None
     write_json(d / "model.json", m)
     return m
 
@@ -363,6 +373,7 @@ def build_report(job, model, d):
         "data": {"clips": model.get("clip_count"), "sec": model.get("train_sec"), "datasets": names},
         "metrics": {k: _thin(v) for k, v in pub["metrics"].items()}, "summary": summary,
         "checkpoints": len(pub["checkpoints"]), "size_mb": round(size / 1024 ** 2), "gpu": pub["gpu"],
+        "continued_from": model.get("continued_from"),
     }
 
 
@@ -381,6 +392,9 @@ def train(req: TrainReq):
          "datasets": req.dataset_ids, "base_model": req.base_model_id, "created": time.time(),
          "weights": (base or {}).get("weights", []), "ref": pick_reference(clips), "checkpoints": [],
          "clip_count": len(clips), "train_sec": round(sum(c["dur"] for c in clips), 1)}
+    if base and base.get("source") == "train":
+        last = (base.get("checkpoints") or [{}])[-1].get("name")
+        m["continued_from"] = {"id": base["id"], "name": base["name"], "checkpoint": base.get("preferred") or last}
 
     if req.mode == "clone":
         if not info["can_clone"]:
@@ -404,6 +418,8 @@ def train(req: TrainReq):
         mm["checkpoints"] = job.checkpoints
         mm["report"] = build_report(job, mm, d)
         write_json(d / "model.json", mm)
+        if job.status == "done" and req.engine in ("gpt_sovits", "demo"):
+            start_evaluation(mid)
 
     m["status"] = "training"
     write_json(d / "model.json", m)
@@ -419,7 +435,8 @@ def train(req: TrainReq):
 class SpeakReq(BaseModel):
     text: str
     speed: float = 1.0
-    checkpoint: Optional[str] = None   # checkpoint name, "base" for before training, None = latest
+    checkpoint: Optional[str] = None   # checkpoint name, "base" for before training, None = preferred/latest
+    eval_name: Optional[str] = None    # internal: save into the model's eval folder (checkpoint scoring)
 
 
 @app.post("/api/models/{mid}/speak")
@@ -435,21 +452,82 @@ def speak(mid: str, req: SpeakReq):
     cks = m.get("checkpoints") or []
     if not cks and m.get("job_id"):  # still training: use what the job has saved so far
         cks = (manager.get(m["job_id"]) or {}).get("checkpoints") or []
-    opts = {"speed": max(0.5, min(2.0, req.speed)), "checkpoint": req.checkpoint, "checkpoints": cks}
+    want = req.checkpoint if req.checkpoint is not None else m.get("preferred")
+    opts = {"speed": max(0.5, min(2.0, req.speed)), "checkpoint": want, "checkpoints": cks}
     if m["engine"] == "demo":
-        if req.checkpoint == "base":
+        if want == "base":
             opts["quality"] = 0.15
         else:
-            ck = next((c for c in cks if c["name"] == req.checkpoint), cks[-1] if cks else None)
+            ck = next((c for c in cks if c["name"] == want), cks[-1] if cks else None)
             opts["quality"] = (read_json(ck["path"], {}) or {}).get("quality", 1.0) if ck else 0.6
-    out_dir = config.OUTPUTS / mid
+    if req.eval_name:
+        out_dir = d / "eval"
+        out = out_dir / f"{safe_name(req.eval_name)}.wav"
+    else:
+        out_dir = config.OUTPUTS / mid
+        out = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{new_id()[-6:]}.wav"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{new_id()[-6:]}.wav"
     try:
         eng.synth(m, text, opts, out)
     except Exception as e:
         err(500, f"음성을 만들지 못했어요: {e}")
-    return {"url": f"/api/outputs/{mid}/{out.name}", "file": out.name, "sec": round(audio.duration(out), 2)}
+    res = {"url": f"/api/outputs/{mid}/{out.name}", "file": out.name, "sec": round(audio.duration(out), 2),
+           "checkpoint": want}
+    if req.eval_name:
+        res.update(url=f"/api/models/{mid}/eval/{out.name}", path=str(out), quality=opts.get("quality"))
+    return res
+
+
+@app.get("/api/models/{mid}/eval/{name}")
+def eval_file(mid: str, name: str):
+    p = model_dir(mid) / "eval" / safe_name(name)
+    if not p.exists():
+        err(404, "파일이 없어요")
+    return FileResponse(p, media_type="audio/wav")
+
+
+def start_evaluation(mid):
+    """Score each checkpoint on unseen sentences, then attach a recommendation to the model."""
+    d = config.MODELS / mid
+    m = read_json(d / "model.json")
+    if not SELF_URL or not m.get("checkpoints"):
+        return None
+    eng = ENGINES[m["engine"]]
+    env = {"STUDIO_URL": SELF_URL}
+    if m["engine"] == "gpt_sovits":
+        st = config.load_settings()
+        root = eng._root(st)
+        env.update(GSV_ROOT=str(root), GSV_PYTHON=eng._python(st, root))
+
+    def done(job):
+        mm = read_json(d / "model.json")
+        ev = read_json(d / "evaluation.json") if job.status == "done" else None
+        mm["eval_job"] = None
+        if ev:
+            info = ENGINES[mm["engine"]].info(config.load_settings())
+            ev["advice"] = advice.recommend(ev, mm, info)
+            write_json(d / "evaluation.json", ev)
+            mm["evaluation"] = ev
+        else:
+            mm["evaluation"] = {"error": job.error or "점검하지 못했어요"}
+        write_json(d / "model.json", mm)
+
+    job = manager.submit("eval", f"점검: {m['name']}", ["-m", "server.workers.evaluate", mid],
+                         meta={"model_id": mid, "engine": m["engine"]}, on_done=done, env=env)
+    m["eval_job"], m["evaluation"] = job.id, None
+    write_json(d / "model.json", m)
+    return job
+
+
+@app.post("/api/models/{mid}/evaluate")
+def evaluate(mid: str):
+    m = read_json(model_dir(mid) / "model.json")
+    if m.get("status") != "ready" or not m.get("checkpoints"):
+        err(400, "학습을 끝낸 모델만 점검할 수 있어요")
+    job = start_evaluation(mid)
+    if not job:
+        err(500, "점검을 시작하지 못했어요")
+    return job.public()
 
 
 @app.get("/api/outputs/{mid}/{name}")

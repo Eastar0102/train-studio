@@ -129,13 +129,28 @@ def main(model_dir, manifest, epochs):
     # The bucket sampler makes ~3x more (smaller) batches than clips/batch suggests.
     s2_steps = 3 * -(-len(clips) // batch)
     s2_log_every = max(2, min(100, s2_steps // 6))
+
+    work = model_dir / "gsv"
+    work.mkdir(parents=True, exist_ok=True)
+    start_s2g, start_s1 = PRE_S2G, PRE_S1
+    if os.environ.get("GSV_START_SOVITS") and Path(os.environ["GSV_START_SOVITS"]) != root / PRE_S2G:
+        # finished SoVITS weights lack the training-only encoder: fill it in from the base model
+        start_s2g = str(work / "start_s2G.pth")
+        p = subprocess.run([py, "-s", str(Path(__file__).with_name("gsv_start_weights.py")), PRE_S2G,
+                            os.environ["GSV_START_SOVITS"], start_s2g], cwd=str(root), capture_output=True,
+                           text=True, encoding="utf-8", errors="replace",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        print((p.stdout + p.stderr).strip()[-1500:], flush=True)
+        if p.returncode != 0:
+            fail("이어서 학습할 가중치를 준비하지 못했어요. '자세한 기록 보기'를 확인해 주세요.")
+    if os.environ.get("GSV_START_GPT"):
+        start_s1 = os.environ["GSV_START_GPT"]
     emit(type="info", data={
-        "version": f"GPT-SoVITS {VERSION}", "base_sovits": Path(PRE_S2G).name, "base_gpt": Path(PRE_S1).name,
+        "version": f"GPT-SoVITS {VERSION}", "base_sovits": Path(os.environ.get("GSV_START_SOVITS") or PRE_S2G).name,
+        "base_gpt": Path(start_s1).name,
         "epochs_sovits": s2_epochs, "epochs_gpt": s1_epochs, "batch": batch,
         "save_every_sovits": s2_every, "save_every_gpt": s1_every, "lang": lang, "gpu_name": gpu_name(),
     })
-
-    work = model_dir / "gsv"
     wav_dir, exp = work / "wavs", work / "exp"
     sov_dir, gpt_dir = model_dir / "weights" / "sovits", model_dir / "weights" / "gpt"
     ck_dir = model_dir / "checkpoints"
@@ -204,7 +219,7 @@ def main(model_dir, manifest, epochs):
 
     # ---- SoVITS (timbre)
     s2 = json.loads(s2_base.read_text(encoding="utf-8"))
-    s2["train"].update(batch_size=batch, epochs=s2_epochs, text_low_lr_rate=0.4, pretrained_s2G=PRE_S2G,
+    s2["train"].update(batch_size=batch, epochs=s2_epochs, text_low_lr_rate=0.4, pretrained_s2G=start_s2g,
                        log_interval=s2_log_every,
                        pretrained_s2D=PRE_S2D, if_save_latest=True, if_save_every_weights=True,
                        save_every_epoch=s2_every, gpu_numbers="0", grad_ckpt=False, lora_rank="32")
@@ -240,7 +255,8 @@ def main(model_dir, manifest, epochs):
         for p in new_files(sov_dir, "*.pth"):
             m = re.search(r"_e(\d+)_", p.name)
             e = int(m.group(1)) if m else s2_epochs
-            checkpoint(f"음색 {e}/{s2_epochs}회", 22 + 40 * e / s2_epochs, p, root / PRE_S1)
+            checkpoint(f"음색 {e}/{s2_epochs}회", 22 + 40 * e / s2_epochs, p,
+                       start_s1 if Path(start_s1).is_absolute() else root / start_s1)
         try:
             done = [int(x) for x in re.findall(r"====> Epoch: (\d+)", train_log.read_text(encoding="utf-8", errors="ignore"))]
         except OSError:
@@ -258,7 +274,7 @@ def main(model_dir, manifest, epochs):
     s1 = yaml.safe_load((root / "GPT_SoVITS/configs/s1longer-v2.yaml").read_text(encoding="utf-8"))
     s1["train"].update(batch_size=batch, epochs=s1_epochs, save_every_n_epoch=s1_every, if_save_every_weights=True,
                        if_save_latest=True, if_dpo=False, half_weights_save_dir=str(gpt_dir), exp_name=EXP)
-    s1["pretrained_s1"] = PRE_S1
+    s1["pretrained_s1"] = start_s1
     s1["train_semantic_path"] = str(exp / "6-name2semantic.tsv")
     s1["train_phoneme_path"] = str(exp / "2-name2text.txt")
     s1["output_dir"] = str(exp / f"logs_s1_{VERSION}")
