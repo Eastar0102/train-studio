@@ -1,0 +1,217 @@
+"""Background jobs: each job is a worker subprocess run one at a time (they share the GPU).
+
+Workers talk to us on stdout. A line starting with "@@" is a JSON event:
+  @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}
+  @@{"type": "checkpoint", "name": "50%", "pct": 50, "path": "..."}
+  @@{"type": "result", "data": {...}}
+Every other line is kept as the job's log.
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+
+import psutil
+
+from . import config
+from .store import new_id, write_json, read_json
+
+PY = sys.executable
+
+
+class Job:
+    def __init__(self, kind, title, cmd, cwd=None, env=None, meta=None, on_done=None):
+        self.id = new_id("job-")
+        self.kind, self.title, self.cmd = kind, title, cmd
+        self.cwd, self.env, self.meta = cwd, env, meta or {}
+        self.on_done = on_done
+        self.status = "queued"  # queued running paused done failed canceled
+        self.pct, self.stage = 0.0, "대기 중"
+        self.checkpoints, self.result, self.error = [], None, None
+        self.created, self.started, self.ended = time.time(), None, None
+        self.paused_total, self._paused_at = 0.0, None
+        self.log = deque(maxlen=400)
+        self.proc = None
+
+    def eta_sec(self):
+        if self.status != "running" or not self.started or self.pct < 2:
+            return None
+        spent = time.time() - self.started - self.paused_total
+        return max(0, spent / self.pct * (100 - self.pct))
+
+    def public(self):
+        return {
+            "id": self.id, "kind": self.kind, "title": self.title, "status": self.status,
+            "pct": round(self.pct, 1), "stage": self.stage, "eta_sec": self.eta_sec(),
+            "checkpoints": self.checkpoints, "result": self.result, "error": self.error,
+            "meta": self.meta, "created": self.created, "started": self.started, "ended": self.ended,
+            "log_tail": list(self.log)[-30:],
+        }
+
+    def save(self):
+        try:
+            write_json(config.JOBS / f"{self.id}.json", self.public())
+        except OSError as e:  # a status file must never take the job down
+            self.log.append(f"[save error] {e}")
+
+
+class JobManager:
+    def __init__(self):
+        self.jobs = {}
+        self.queue = deque()
+        self.cv = threading.Condition()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    # ---- public API ----
+    def submit(self, kind, title, args, meta=None, on_done=None, cwd=None, env=None, python=None):
+        cmd = [python or PY, "-u"] + args
+        job = Job(kind, title, cmd, cwd=cwd or str(config.ROOT), env=env, meta=meta, on_done=on_done)
+        with self.cv:
+            self.jobs[job.id] = job
+            self.queue.append(job)
+            self.cv.notify()
+        job.save()
+        return job
+
+    def get(self, job_id):
+        job = self.jobs.get(job_id)
+        return job.public() if job else read_json(config.JOBS / f"{job_id}.json")
+
+    def list(self):
+        return [j.public() for j in sorted(self.jobs.values(), key=lambda j: -j.created)]
+
+    def pause(self, job_id):
+        job = self.jobs.get(job_id)
+        if job and job.status == "running" and job.proc:
+            for p in self._tree(job.proc.pid):
+                p.suspend()
+            job.status, job._paused_at = "paused", time.time()
+            job.save()
+        return job and job.public()
+
+    def resume(self, job_id):
+        job = self.jobs.get(job_id)
+        if job and job.status == "paused" and job.proc:
+            for p in self._tree(job.proc.pid):
+                p.resume()
+            job.paused_total += time.time() - (job._paused_at or time.time())
+            job.status = "running"
+            job.save()
+        return job and job.public()
+
+    def cancel(self, job_id):
+        job = self.jobs.get(job_id)
+        if not job:
+            return None
+        with self.cv:
+            if job in self.queue:
+                self.queue.remove(job)
+                job.status = "canceled"
+                job.save()
+                return job.public()
+        if job.proc and job.status in ("running", "paused"):
+            job.status = "canceled"
+            for p in reversed(self._tree(job.proc.pid)):
+                try:
+                    p.resume()
+                    p.kill()
+                except psutil.Error:
+                    pass
+        return job.public()
+
+    def busy_gpu(self):
+        return any(j.status in ("running", "paused") for j in self.jobs.values())
+
+    # ---- internals ----
+    @staticmethod
+    def _tree(pid):
+        try:
+            root = psutil.Process(pid)
+            return [root] + root.children(recursive=True)
+        except psutil.Error:
+            return []
+
+    def _loop(self):
+        while True:
+            with self.cv:
+                while not self.queue:
+                    self.cv.wait()
+                job = self.queue.popleft()
+            try:
+                self._run(job)
+            except Exception as e:  # keep the runner alive for the next job
+                job.status, job.error = "failed", f"작업 관리 중 문제가 생겼어요: {e}"
+                job.save()
+
+    def _run(self, job):
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **(job.env or {}))
+        log_file = open(config.JOBS / f"{job.id}.log", "a", encoding="utf-8")
+        job.status, job.started, job.stage = "running", time.time(), "시작하는 중"
+        job.save()
+        try:
+            job.proc = subprocess.Popen(
+                job.cmd, cwd=job.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            last_save = 0
+            for line in job.proc.stdout:
+                line = line.rstrip("\n")
+                if line.startswith("@@"):
+                    self._event(job, line[2:])
+                else:
+                    job.log.append(line)
+                    log_file.write(line + "\n")
+                if time.time() - last_save > 1:
+                    job.save()
+                    last_save = time.time()
+            code = job.proc.wait()
+            if job.status == "canceled":
+                pass
+            elif code == 0:
+                job.status, job.pct, job.stage = "done", 100.0, "완료"
+            else:
+                job.status = "failed"
+                job.error = job.error or self._explain(job)
+        except Exception as e:  # worker could not even start
+            job.status, job.error = "failed", f"작업을 시작하지 못했어요: {e}"
+        finally:
+            log_file.close()
+            job.ended = time.time()
+            if job.on_done:
+                try:
+                    job.on_done(job)
+                except Exception as e:
+                    job.log.append(f"[on_done error] {e}")
+            job.save()
+
+    @staticmethod
+    def _event(job, raw):
+        try:
+            ev = json.loads(raw)
+        except ValueError:
+            job.log.append("@@" + raw)
+            return
+        t = ev.get("type")
+        if t == "progress":
+            job.pct = float(ev.get("pct", job.pct))
+            job.stage = ev.get("stage", job.stage)
+        elif t == "checkpoint":
+            job.checkpoints.append({k: ev[k] for k in ("name", "pct", "path") if k in ev})
+        elif t == "result":
+            job.result = ev.get("data")
+        elif t == "error":
+            job.error = ev.get("message")
+
+    @staticmethod
+    def _explain(job):
+        tail = "\n".join(list(job.log)[-8:])
+        if "CUDA out of memory" in tail or "OutOfMemory" in tail:
+            return "그래픽카드 메모리가 부족해요. 다른 프로그램을 닫거나 더 가벼운 설정으로 다시 해 보세요."
+        return "작업 중 문제가 생겼어요. 아래 기록을 확인해 주세요."
+
+
+manager = JobManager()

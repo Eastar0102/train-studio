@@ -1,0 +1,444 @@
+"""HTTP API + static UI for the studio."""
+import os
+import shutil
+import subprocess
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import audio, config, weights
+from .engines import ENGINES
+from .jobs import manager
+from .store import inside, new_id, read_json, safe_name, write_json
+
+app = FastAPI(title="학습 스튜디오")
+
+
+def err(code, msg):
+    raise HTTPException(code, msg)
+
+
+@app.on_event("startup")
+def recover_interrupted():
+    """Jobs live in memory; anything mid-run when the app closed did not finish."""
+    for p in config.DATASETS.glob("*/dataset.json"):
+        m = read_json(p)
+        if m and m.get("status") == "preparing":
+            m.update(status="raw", prepare_job=None)
+            write_json(p, m)
+    for p in config.MODELS.glob("*/model.json"):
+        m = read_json(p)
+        if m and m.get("status") == "training":
+            m["status"] = "interrupted"
+            write_json(p, m)
+
+
+# ------------------------------------------------------------------ system
+_gpu_cache = {"t": 0, "v": None}
+
+
+def gpu_info():
+    if time.time() - _gpu_cache["t"] < 2:
+        return _gpu_cache["v"]
+    info = None
+    exe = shutil.which("nvidia-smi")
+    if exe:
+        try:
+            out = subprocess.run(
+                [exe, "--query-gpu=name,memory.total,memory.used,utilization.gpu", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).stdout.strip().splitlines()[0]
+            name, total, used, util = [x.strip() for x in out.split(",")]
+            info = {"name": name, "total_gb": round(int(total) / 1024, 1), "used_gb": round(int(used) / 1024, 1),
+                    "util": int(util)}
+        except Exception:
+            info = None
+    _gpu_cache.update(t=time.time(), v=info)
+    return info
+
+
+@app.get("/api/system")
+def system():
+    return {"gpu": gpu_info(), "busy": manager.busy_gpu()}
+
+
+@app.get("/api/engines")
+def engines():
+    s, g = config.load_settings(), gpu_info()
+    return [e.info(s, g and g["total_gb"]) for e in ENGINES.values()]
+
+
+@app.get("/api/settings")
+def get_settings():
+    return config.load_settings()
+
+
+@app.put("/api/settings")
+def put_settings(patch: dict):
+    return config.save_settings(patch)
+
+
+# ------------------------------------------------------------------ datasets
+def ds_dir(ds_id):
+    d = config.DATASETS / safe_name(ds_id)
+    if not (d / "dataset.json").exists():
+        err(404, "데이터를 찾을 수 없어요")
+    return d
+
+
+def ds_public(meta):
+    meta = dict(meta)
+    meta["raw_sec"] = round(sum(f["dur"] for f in meta.get("files", [])), 1)
+    return meta
+
+
+@app.get("/api/datasets")
+def list_datasets():
+    out = []
+    for p in config.DATASETS.glob("*/dataset.json"):
+        m = read_json(p)
+        if m:
+            out.append(ds_public(m))
+    return sorted(out, key=lambda m: -m["created"])
+
+
+class NewDataset(BaseModel):
+    name: str
+
+
+@app.post("/api/datasets")
+def create_dataset(body: NewDataset):
+    ds_id = new_id("ds-")
+    meta = {"id": ds_id, "name": body.name.strip() or "새 데이터", "created": time.time(),
+            "status": "raw", "files": [], "clip_count": 0, "used_sec": 0}
+    (config.DATASETS / ds_id / "raw").mkdir(parents=True)
+    write_json(config.DATASETS / ds_id / "dataset.json", meta)
+    return ds_public(meta)
+
+
+@app.post("/api/datasets/{ds_id}/files")
+async def upload_files(ds_id: str, files: List[UploadFile] = File(...)):
+    d = ds_dir(ds_id)
+    meta = read_json(d / "dataset.json")
+    skipped = []
+    for up in files:
+        name = safe_name(up.filename, "audio.wav")
+        if Path(name).suffix.lower() not in config.AUDIO_EXT:
+            skipped.append(name)
+            continue
+        dst = d / "raw" / name
+        i = 1
+        while dst.exists():
+            dst = d / "raw" / f"{Path(name).stem}_{i}{Path(name).suffix}"
+            i += 1
+        with open(dst, "wb") as f:
+            while chunk := await up.read(1 << 20):
+                f.write(chunk)
+        try:
+            dur = audio.duration(dst)
+        except Exception:
+            dst.unlink(missing_ok=True)
+            skipped.append(name)
+            continue
+        meta["files"].append({"name": dst.name, "dur": round(dur, 2)})
+    meta["status"] = "raw"  # new audio means it needs (re)preparing
+    write_json(d / "dataset.json", meta)
+    return {"dataset": ds_public(meta), "skipped": skipped}
+
+
+@app.delete("/api/datasets/{ds_id}")
+def delete_dataset(ds_id: str):
+    d = ds_dir(ds_id)
+    shutil.rmtree(d)
+    return {"ok": True}
+
+
+@app.post("/api/datasets/{ds_id}/prepare")
+def prepare(ds_id: str):
+    d = ds_dir(ds_id)
+    meta = read_json(d / "dataset.json")
+    if not meta["files"]:
+        err(400, "먼저 녹음 파일을 올려 주세요")
+
+    def done(job):
+        m = read_json(d / "dataset.json")
+        m["prepare_job"] = None
+        if job.status != "done":
+            m["status"] = "raw"
+        write_json(d / "dataset.json", m)
+
+    job = manager.submit("prepare", f"정리: {meta['name']}", ["-m", "server.workers.prep", ds_id],
+                         meta={"dataset_id": ds_id}, on_done=done)
+    meta.update(status="preparing", prepare_job=job.id)
+    write_json(d / "dataset.json", meta)
+    return job.public()
+
+
+@app.get("/api/datasets/{ds_id}/clips")
+def clips(ds_id: str):
+    return read_json(ds_dir(ds_id) / "clips.json", [])
+
+
+class ClipPatch(BaseModel):
+    text: Optional[str] = None
+    include: Optional[bool] = None
+
+
+@app.patch("/api/datasets/{ds_id}/clips/{cid}")
+def patch_clip(ds_id: str, cid: str, body: ClipPatch):
+    d = ds_dir(ds_id)
+    cl = read_json(d / "clips.json", [])
+    for c in cl:
+        if c["id"] == cid:
+            if body.text is not None:
+                c["text"] = body.text.strip()
+                if "check" in c["flags"]:
+                    c["flags"].remove("check")  # a person has looked at it now
+            if body.include is not None:
+                c["include"] = body.include
+            write_json(d / "clips.json", cl)
+            meta = read_json(d / "dataset.json")
+            meta["used_sec"] = round(sum(x["dur"] for x in cl if x["include"]), 1)
+            write_json(d / "dataset.json", meta)
+            return c
+    err(404, "문장을 찾을 수 없어요")
+
+
+@app.get("/api/datasets/{ds_id}/clips/{cid}/audio")
+def clip_audio(ds_id: str, cid: str):
+    p = ds_dir(ds_id) / "clips" / f"{safe_name(cid)}.wav"
+    if not p.exists():
+        err(404, "소리 파일이 없어요")
+    return FileResponse(p, media_type="audio/wav")
+
+
+# ------------------------------------------------------------------ models
+def model_dir(mid):
+    d = config.MODELS / safe_name(mid)
+    if not (d / "model.json").exists():
+        err(404, "모델을 찾을 수 없어요")
+    return d
+
+
+@app.get("/api/models")
+def list_models(source: Optional[str] = None):
+    out = [read_json(p) for p in config.MODELS.glob("*/model.json")]
+    out = [m for m in out if m and (not source or m["source"] == source)]
+    return sorted(out, key=lambda m: -m["created"])
+
+
+@app.get("/api/models/{mid}")
+def get_model(mid: str):
+    return read_json(model_dir(mid) / "model.json")
+
+
+class ModelPatch(BaseModel):
+    name: Optional[str] = None
+    arch: Optional[str] = None
+
+
+@app.patch("/api/models/{mid}")
+def patch_model(mid: str, body: ModelPatch):
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    if body.name:
+        m["name"] = body.name
+    if body.arch:
+        if body.arch not in ENGINES:
+            err(400, "알 수 없는 모델 종류예요")
+        m["arch"] = m["engine"] = body.arch
+    write_json(d / "model.json", m)
+    return m
+
+
+@app.post("/api/weights/import")
+async def import_weights(files: List[UploadFile] = File(...)):
+    mid = new_id("w-")
+    d = config.MODELS / mid / "files"
+    d.mkdir(parents=True)
+    report, wlist, detected = [], [], None
+    for up in files:
+        name = safe_name(up.filename, "weights.bin")
+        ext = Path(name).suffix.lower()
+        if ext not in config.WEIGHT_EXT | config.CONFIG_EXT:
+            report.append({"ok": False, "file": name, "message": "가중치나 설정 파일이 아니에요"})
+            continue
+        dst = d / name
+        with open(dst, "wb") as f:
+            while chunk := await up.read(1 << 20):
+                f.write(chunk)
+        if ext in config.CONFIG_EXT:
+            report.append({"ok": True, "file": name, "kind": "config", "size_mb": round(dst.stat().st_size / 1e6, 2)})
+            continue
+        r = weights.inspect(dst)
+        r["kind"] = "weights"
+        report.append(r)
+        if not r["ok"]:
+            dst.unlink(missing_ok=True)  # never keep a file we refused to open
+            continue
+        detected = detected or r["detected"]
+        role = "gpt" if r.get("detected_label") and "GPT 부분" in r["detected_label"] else "sovits"
+        wlist.append({"file": name, "path": str(dst), "role": role})
+    if not wlist:
+        shutil.rmtree(config.MODELS / mid)
+        return {"model": None, "report": report}
+    m = {"id": mid, "name": Path(wlist[0]["file"]).stem, "source": "imported", "status": "ready",
+         "engine": detected or "", "arch": detected or "", "weights": wlist, "created": time.time(),
+         "checkpoints": [], "datasets": [], "report": report}
+    write_json(config.MODELS / mid / "model.json", m)
+    return {"model": m, "report": report}
+
+
+class TrainReq(BaseModel):
+    name: str
+    engine: str
+    dataset_ids: List[str] = []
+    mode: str = "train"            # train | clone
+    base_model_id: Optional[str] = None
+    epochs: int = 8
+
+
+def gather_clips(ds_ids):
+    out = []
+    for ds_id in ds_ids:
+        d = ds_dir(ds_id)
+        for c in read_json(d / "clips.json", []):
+            if c["include"]:
+                out.append({**c, "dataset": ds_id, "path": str(d / "clips" / f"{c['id']}.wav")})
+    return out
+
+
+def pick_reference(clips):
+    good = [c for c in clips if not c["flags"] and 3 <= c["dur"] <= 10 and len(c["text"]) >= 5]
+    pool = good or [c for c in clips if 3 <= c["dur"] <= 10] or clips
+    if not pool:
+        return None
+    best = max(pool, key=lambda c: c.get("score", -9))
+    return {"path": best["path"], "text": best["text"], "clip": best["id"], "dataset": best["dataset"]}
+
+
+@app.post("/api/train")
+def train(req: TrainReq):
+    eng = ENGINES.get(req.engine)
+    if not eng:
+        err(400, "알 수 없는 모델이에요")
+    info = eng.info(config.load_settings())
+    base = read_json(model_dir(req.base_model_id) / "model.json") if req.base_model_id else None
+    clips = gather_clips(req.dataset_ids)
+    mid = new_id("m-")
+    d = config.MODELS / mid
+    d.mkdir(parents=True)
+    m = {"id": mid, "name": req.name, "engine": req.engine, "source": req.mode, "status": "ready",
+         "datasets": req.dataset_ids, "base_model": req.base_model_id, "created": time.time(),
+         "weights": (base or {}).get("weights", []), "ref": pick_reference(clips), "checkpoints": [],
+         "clip_count": len(clips), "train_sec": round(sum(c["dur"] for c in clips), 1)}
+
+    if req.mode == "clone":
+        if not info["can_clone"]:
+            shutil.rmtree(d)
+            err(400, f"{eng.name}: {info['note']}")
+        write_json(d / "model.json", m)
+        return {"model": m, "job": None}
+
+    if not info["can_train"]:
+        shutil.rmtree(d)
+        err(400, f"{eng.name}: {info['note']}")
+    if not clips:
+        shutil.rmtree(d)
+        err(400, "학습에 쓸 문장이 없어요. 데이터를 정리했는지 확인해 주세요.")
+    write_json(d / "train_clips.json", clips)
+    spec = eng.train_job(d, d / "train_clips.json", {"epochs": req.epochs, "base": base})
+
+    def done(job):
+        mm = read_json(d / "model.json")
+        mm["status"] = {"done": "ready", "canceled": "canceled"}.get(job.status, "failed")
+        mm["checkpoints"] = job.checkpoints
+        write_json(d / "model.json", mm)
+
+    m["status"] = "training"
+    write_json(d / "model.json", m)
+    job = manager.submit("train", f"학습: {req.name}", spec["args"], meta={"model_id": mid}, on_done=done,
+                         cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
+    m["job_id"] = job.id
+    write_json(d / "model.json", m)
+    return {"model": m, "job": job.public()}
+
+
+class SpeakReq(BaseModel):
+    text: str
+    speed: float = 1.0
+    checkpoint: Optional[str] = None   # checkpoint name, "base" for before training, None = latest
+
+
+@app.post("/api/models/{mid}/speak")
+def speak(mid: str, req: SpeakReq):
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    eng = ENGINES.get(m["engine"])
+    if not eng:
+        err(400, "이 모델의 종류를 먼저 골라 주세요")
+    text = req.text.strip()[:500]
+    if not text:
+        err(400, "읽을 문장을 입력해 주세요")
+    opts = {"speed": max(0.5, min(2.0, req.speed))}
+    if m["engine"] == "demo":
+        if req.checkpoint == "base":
+            opts["quality"] = 0.15
+        else:
+            cks = m.get("checkpoints") or []
+            if not cks and m.get("job_id"):  # still training: use what the job has saved so far
+                cks = (manager.get(m["job_id"]) or {}).get("checkpoints") or []
+            ck = next((c for c in cks if c["name"] == req.checkpoint), cks[-1] if cks else None)
+            opts["quality"] = (read_json(ck["path"], {}) or {}).get("quality", 1.0) if ck else 0.6
+    out_dir = config.OUTPUTS / mid
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{time.strftime('%Y%m%d-%H%M%S')}-{new_id()[-6:]}.wav"
+    try:
+        eng.synth(m, text, opts, out)
+    except Exception as e:
+        err(500, f"음성을 만들지 못했어요: {e}")
+    return {"url": f"/api/outputs/{mid}/{out.name}", "file": out.name, "sec": round(audio.duration(out), 2)}
+
+
+@app.get("/api/outputs/{mid}/{name}")
+def output_file(mid: str, name: str):
+    p = config.OUTPUTS / safe_name(mid) / safe_name(name)
+    if not inside(config.OUTPUTS, p) or not p.exists():
+        err(404, "파일이 없어요")
+    return FileResponse(p, media_type="audio/wav")
+
+
+@app.post("/api/models/{mid}/reveal")
+def reveal(mid: str):
+    d = model_dir(mid)
+    target = config.OUTPUTS / mid if (config.OUTPUTS / mid).exists() else d
+    if hasattr(os, "startfile"):
+        os.startfile(str(target))
+    return {"path": str(target)}
+
+
+# ------------------------------------------------------------------ jobs
+@app.get("/api/jobs")
+def jobs():
+    return manager.list()
+
+
+@app.get("/api/jobs/{job_id}")
+def job(job_id: str):
+    return manager.get(safe_name(job_id)) or err(404, "작업을 찾을 수 없어요")
+
+
+@app.post("/api/jobs/{job_id}/{action}")
+def job_action(job_id: str, action: str):
+    fn = {"pause": manager.pause, "resume": manager.resume, "cancel": manager.cancel}.get(action)
+    if not fn:
+        err(400, "알 수 없는 동작이에요")
+    return fn(job_id) or err(404, "작업을 찾을 수 없어요")
+
+
+app.mount("/", StaticFiles(directory=str(config.ROOT / "ui"), html=True), name="ui")

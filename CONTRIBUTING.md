@@ -1,0 +1,53 @@
+# 기여 안내 · Contributing
+
+학습 스튜디오에 관심 가져 주셔서 고마워요! 한국어와 영어 모두 괜찮아요. Korean or English are both fine.
+
+## 개발 환경
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements.txt
+python run.py --server   # http://127.0.0.1:8765 에서 API와 화면을 띄워요
+```
+
+테스트용 데이터는 `STUDIO_HOME` 환경 변수로 다른 폴더를 지정하면 실제 데이터와 섞이지 않아요.
+
+## 어디를 고치면 되나요?
+
+| 하고 싶은 일 | 파일 |
+|---|---|
+| 화면 수정 | `ui/app.js`, `ui/style.css` (빌드 과정 없음) |
+| API 추가 | `server/app.py` |
+| 데이터 정리 방식 개선 | `server/workers/prep.py`, `server/audio.py` |
+| 새 TTS 엔진 연결 | `server/engines.py` + `server/workers/` |
+| 가중치 종류 감지 | `server/weights.py`의 `SIGNATURES` |
+
+## 새 엔진 붙이기
+
+1. `server/engines.py`에서 `Engine`을 상속하고 `ENGINES`에 등록해요.
+   - `status(settings)`: 설치돼 있는지, 사용자에게 보여줄 안내 문구
+   - `train_job(model_dir, manifest, params)`: 학습 작업자 실행 인자 (`args`, 필요하면 `cwd`, `env`, `python`)
+   - `synth(model, text, opts, out_path)`: 문장을 읽어 wav로 저장
+2. 학습 작업자는 별도 프로세스로 돌고, 표준 출력으로 진행 상황을 알려요.
+   ```
+   @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}
+   @@{"type": "checkpoint", "name": "50%", "pct": 50, "path": "..."}
+   @@{"type": "result", "data": {...}}
+   ```
+   `@@`로 시작하지 않는 줄은 화면의 "자세한 기록"에 그대로 보여요. `server/workers/demo_train.py`가 가장 간단한 예시예요.
+3. 외부 저장소(GPT-SoVITS 등)는 고치지 말고 **감싸기만** 해요. 그래야 원래 프로젝트의 업데이트를 따라갈 수 있어요.
+
+## 지켜 주세요
+
+- **사용자 문구는 쉬운 말로.** 전문 용어는 '고급 설정'이나 '자세한 기록' 안에만 써요.
+- **가중치 파일은 안전하게.** pickle 기반 파일을 `weights_only=True` 없이 `torch.load` 하는 코드는 받지 않아요.
+- **모델 가중치나 다른 사람의 음성 데이터는 저장소에 올리지 않아요.**
+- 연결하는 엔진의 라이선스를 `Engine.license_note`에 적어 주세요.
+
+## PR 보내기
+
+1. 이슈로 먼저 방향을 이야기하면 좋아요 (작은 수정은 바로 PR도 괜찮아요).
+2. 브랜치를 만들어 작업하고, 무엇을 왜 바꿨는지와 어떻게 확인했는지 적어 주세요.
+3. 기여한 코드는 Apache License 2.0으로 배포돼요.

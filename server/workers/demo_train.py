@@ -1,0 +1,40 @@
+"""Worker: a pretend training run that behaves like a real one (stages, checkpoints, ETA).
+
+python -m server.workers.demo_train <model_dir> <manifest.json> <epochs>
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+
+def emit(**ev):
+    print("@@" + json.dumps(ev, ensure_ascii=False), flush=True)
+
+
+def main(model_dir, manifest, epochs):
+    model_dir, epochs = Path(model_dir), int(epochs)
+    clips = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    total = sum(c["dur"] for c in clips)
+    print(f"학습 문장 {len(clips)}개, {total / 60:.1f}분, 반복 {epochs}회")
+    ck_dir = model_dir / "checkpoints"
+    ck_dir.mkdir(parents=True, exist_ok=True)
+    steps = 200
+    marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}
+    for i in range(1, steps + 1):
+        time.sleep(0.15)
+        pct = i / steps * 100
+        stage = "데이터 준비" if pct <= 10 else "음색 익히기" if pct <= 80 else "발음 다듬기"
+        loss = 2.4 * (0.985 ** i) + 0.3
+        if i % 10 == 0:
+            print(f"step {i}/{steps}  loss {loss:.3f}")
+        emit(type="progress", pct=pct, stage=stage)
+        if i in marks:
+            p = ck_dir / f"step{i:04d}.json"
+            p.write_text(json.dumps({"step": i, "quality": i / steps, "loss": loss}), encoding="utf-8")
+            emit(type="checkpoint", name=marks[i], pct=round(pct), path=str(p))
+    emit(type="result", data={"steps": steps, "final_loss": round(loss, 3)})
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

@@ -1,0 +1,21 @@
+# user data: recordings, models, outputs, settings
+data/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# weights that may be dropped in by hand
+*.safetensors
+*.pth
+*.ckpt
+*.pt
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

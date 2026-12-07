@@ -1,0 +1,8 @@
+Train Studio (학습 스튜디오)
+Copyright 2026 Eastar0102 and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Train Studio does not bundle any model weights. Models and engines that users
+install or connect (for example GPT-SoVITS, F5-TTS, CosyVoice, XTTS, Whisper)
+are governed by their own licenses.
