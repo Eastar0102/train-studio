@@ -14,6 +14,15 @@ python run.py --server   # http://127.0.0.1:8765 에서 API와 화면을 띄워�
 
 테스트용 데이터는 `STUDIO_HOME` 환경 변수로 다른 폴더를 지정하면 실제 데이터와 섞이지 않아요.
 
+## 테스트
+
+```bash
+pip install pytest
+python -m pytest tests
+```
+
+API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 엔진으로 데이터 → 학습 → 리포트 → 점검 → 추천 → 정리 → 삭제까지 돌려요(10초 안팎). GPU나 GPT-SoVITS 없이도 돌아가고, GitHub Actions에서 Windows와 Linux로 자동 실행돼요.
+
 ## 어디를 고치면 되나요?
 
 | 하고 싶은 일 | 파일 |
@@ -35,6 +44,8 @@ python run.py --server   # http://127.0.0.1:8765 에서 API와 화면을 띄워�
    @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}
    @@{"type": "checkpoint", "name": "50%", "pct": 50, "path": "..."}
    @@{"type": "result", "data": {...}}
+   @@{"type": "info", "data": {"epochs": 8, "batch": 4}}          # 결과 리포트의 '학습 설정'
+   @@{"type": "metric", "x": 120, "values": {"loss": 0.42}}      # 실시간 그래프 (이름은 ui/app.js의 METRIC)
    ```
    `@@`로 시작하지 않는 줄은 화면의 "자세한 기록"에 그대로 보여요. `server/workers/demo_train.py`가 가장 간단한 예시예요.
 3. 외부 저장소(GPT-SoVITS 등)는 고치지 말고 **감싸기만** 해요. 그래야 원래 프로젝트의 업데이트를 따라갈 수 있어요.

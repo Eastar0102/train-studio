@@ -68,7 +68,7 @@ const S = {
   trainJob: null, prepJobs: {},
   active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장이에요.', speed: 1.0, result: null, generating: false,
   playing: null, cache: {}, showReport: false, hover: null,
-  cont: null, evalJobs: {},   // cont: model id we continue training from
+  cont: null, evalJobs: {}, confirm: null,   // cont: model id we continue training from
 };
 const player = new Audio();
 player.onended = () => { S.playing = null; render(); };
@@ -213,6 +213,40 @@ const A = {
   },
   playResult: () => play(S.result.url, 'result'),
   compare: (name) => speakAndPlay(name, S.text, 'cmp:' + name),
+  askDelete: (mid) => { S.confirm = { id: mid, what: 'del' }; render(); },
+  askTidy: (mid) => { S.confirm = { id: mid, what: 'tidy' }; render(); },
+  cancelConfirm: () => { S.confirm = null; render(); },
+  doDelete: async (mid) => {
+    try {
+      const r = await api(`/api/models/${mid}`, { method: 'DELETE' });
+      if (S.active === mid) S.active = null;
+      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+  doTidy: async (mid) => {
+    try {
+      const r = await api(`/api/models/${mid}/tidy`, { method: 'POST' });
+      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `정리했어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '정리했어요.'); render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+  exportModel: async (mid) => {
+    toast('내보낼 파일을 묶는 중이에요…');
+    try {
+      const r = await api(`/api/models/${mid}/export`, { body: {} });
+      toast(`내보냈어요 (${fmtMB(r.size_mb)}). 폴더를 열었어요: ${r.path}`);
+    } catch (e) { fail(e); }
+  },
+  retry: (mid) => {
+    const m = S.models.find((x) => x.id === mid);
+    if (!m) return;
+    const st = (m.report || {}).settings || {};
+    const known = new Set(S.datasets.map((d) => d.id));
+    Object.assign(S, { view: 'tts', step: 3, model: m.engine, mode: 'train', trainJob: null, adv: true,
+      cont: (m.continued_from && S.models.some((x) => x.id === m.continued_from.id)) ? m.continued_from.id : null,
+      epochs: st.epochs_sovits || st.epochs || S.epochs, trainName: m.name,
+      picked: new Set((m.datasets || []).filter((d) => known.has(d))) });
+    render();
+  },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
   saveSettings: async () => {
     const v = (id) => document.getElementById(id).value.trim();
@@ -728,7 +762,7 @@ function adviceView(m) {
     return `<tr class="${r.name === ad.best ? 'best' : ''}"><td><b style="font-weight:500">${esc(label)}</b>
         ${r.name === ad.best ? ' <span class="pill ok">추천</span>' : ''}${isPref ? ' <span class="pill run">지금 쓰는 중</span>' : ''}</td>
       <td class="num">${clar}</td><td class="num">${sim}</td><td><span class="plays">${plays}</span></td>
-      <td>${r.name !== 'base' && !isPref ? `<button class="btn ghost sm" data-act="prefer" data-arg="${m.id}|${r.name === ad.final && !pref ? '' : esc(r.name)}">이걸로 쓰기</button>` : ''}</td></tr>`;
+      <td>${r.name !== 'base' && !(m.checkpoints || []).some((c) => c.name === r.name) ? '<span class="small">정리됨</span>' : r.name !== 'base' && !isPref ? `<button class="btn ghost sm" data-act="prefer" data-arg="${m.id}|${r.name === ad.final && !pref ? '' : esc(r.name)}">이걸로 쓰기</button>` : ''}</td></tr>`;
   }).join('');
   return `<section class="card advice ${esc(ad.kind || '')}">
     <div style="display:flex;gap:12px;align-items:flex-start"><span class="advice-icon" aria-hidden="true">${icon}</span>
@@ -821,7 +855,9 @@ function step4() {
       ${cmpRows ? `<section class="card tight"><h2>같은 문장으로 비교하기</h2>${cmpRows}</section>` : ''}
       <section class="card tight"><h2>다른 곳에서 쓰기</h2>
         <button class="btn" style="justify-content:flex-start" data-act="reveal">${I.folder}만든 음성 폴더 열기</button>
-        <p class="small">모델 파일 내보내기와 다른 프로그램 연결(로컬 서버)은 다음 업데이트에서 들어가요.</p></section>
+        ${m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn" style="justify-content:flex-start" data-act="exportModel" data-arg="${m.id}">${I.folder}모델 파일 내보내기</button>
+        <p class="small">지금 쓰는 결과의 가중치와 참고 음성을 zip 하나로 묶어요. GPT-SoVITS 웹 UI나 API에 바로 넣을 수 있고, 사용법이 함께 들어가요.</p>` : ''}
+        <p class="small">다른 프로그램에서 바로 부르는 연결(로컬 서버)은 다음 업데이트에서 들어가요.</p></section>
     </aside></div>
   ${repBlock}
   <div class="actions"><button class="btn" data-act="step" data-arg="1">← 새로 만들기</button></div>`;
@@ -834,17 +870,38 @@ function ttsPage() {
     ${stepper()}${body}`;
 }
 
+const fmtMB = (mb) => (mb == null ? '' : mb >= 1024 ? `${(mb / 1024).toFixed(1)}GB` : `${mb}MB`);
+
 function modelsPage() {
+  const total = S.models.reduce((a, m) => a + (m.size_mb || 0), 0);
   const rows = S.models.map((m) => {
     const st = { ready: ['ok', '사용 가능'], training: ['run', '학습 중'], failed: ['bad', '실패'], canceled: ['', '중단됨'], interrupted: ['warn', '중간에 꺼짐'] }[m.status] || ['', m.status];
     const src = { train: '학습한 모델', clone: '빠른 복제', imported: '불러온 가중치' }[m.source] || m.source;
-    return `<div class="listrow" style="padding:12px 14px"><span style="flex:1;display:flex;flex-direction:column;gap:2px"><b>${esc(m.name)}</b>
-      <span class="small">${src} · ${esc(engineById(m.engine)?.name || m.engine || '종류 모름')} · ${new Date(m.created * 1000).toLocaleString('ko-KR')}</span></span>
-      <span class="pill ${st[0]}">${st[1]}</span>
+    const cks = (m.checkpoints || []).length;
+    const keepN = new Set([m.preferred || (m.checkpoints || []).slice(-1).map((c) => c.name)[0], ((m.evaluation || {}).advice || {}).best].filter(Boolean)).size;
+    const canTidy = m.status === 'ready' && cks > keepN;
+    const retryable = ['failed', 'canceled', 'interrupted'].includes(m.status) && m.source === 'train';
+    let tail;
+    if (S.confirm && S.confirm.id === m.id) {
+      const del = S.confirm.what === 'del';
+      tail = `<span class="small" style="color:var(--ink)">${del ? `정말 지울까요? 이 모델의 파일${m.size_mb ? `(${fmtMB(m.size_mb)})` : ''}과 만든 음성이 모두 지워지고 되돌릴 수 없어요.`
+        : `지금 쓰는 결과${keepN > 1 ? '와 추천 결과' : ''}만 남기고 나머지 중간 결과 ${cks - keepN}개를 지워요. 되돌릴 수 없어요.`}</span>
+        <button class="btn sm ${del ? 'danger' : 'primary'}" data-act="${del ? 'doDelete' : 'doTidy'}" data-arg="${m.id}">${del ? '지우기' : '정리하기'}</button>
+        <button class="btn ghost sm" data-act="cancelConfirm">취소</button>`;
+    } else {
+      tail = `<span class="pill ${st[0]}">${st[1]}</span>
       ${m.report ? `<button class="btn ghost sm" data-act="report" data-arg="${m.id}">학습 결과</button>` : ''}
-      ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="toTry" data-arg="${m.id}">써보기</button>` : ''}</div>`;
+      ${retryable ? `<button class="btn sm" data-act="retry" data-arg="${m.id}">다시 학습</button>` : ''}
+      ${canTidy ? `<button class="btn ghost sm" data-act="askTidy" data-arg="${m.id}" title="쓰지 않는 중간 결과를 지워 공간을 확보해요">정리</button>` : ''}
+      ${m.status === 'ready' && m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn ghost sm" data-act="exportModel" data-arg="${m.id}">내보내기</button>` : ''}
+      ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="toTry" data-arg="${m.id}">써보기</button>` : ''}
+      ${m.status !== 'training' ? `<button class="btn ghost sm" style="color:var(--bad)" data-act="askDelete" data-arg="${m.id}" aria-label="${esc(m.name)} 지우기">지우기</button>` : ''}`;
+    }
+    return `<div class="listrow" style="padding:12px 14px;flex-wrap:wrap"><span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><b>${esc(m.name)}</b>
+      <span class="small">${src} · ${esc(engineById(m.engine)?.name || m.engine || '종류 모름')} · ${new Date(m.created * 1000).toLocaleString('ko-KR')}${m.size_mb ? ' · ' + fmtMB(m.size_mb) : ''}${m.continued_from ? ` · ‘${esc(m.continued_from.name)}’에서 이어서` : ''}</span></span>
+      ${tail}</div>`;
   }).join('');
-  return `<div><h1>내 모델</h1><p class="lead">만들거나 불러온 모델이 모두 여기 있어요.</p></div>
+  return `<div><h1>내 모델</h1><p class="lead">만들거나 불러온 모델이 모두 여기 있어요.${total ? ` 모두 합쳐 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p></div>
     <section class="card">${rows || '<div class="empty">아직 모델이 없어요.</div>'}</section>`;
 }
 

@@ -4,6 +4,7 @@ python -m server.workers.demo_train <model_dir> <manifest.json> <epochs>
 """
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -27,7 +28,7 @@ def main(model_dir, manifest, epochs):
     rnd = random.Random(len(clips))
     marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}
     for i in range(1, steps + 1):
-        time.sleep(0.15)
+        time.sleep(0.005 if os.environ.get("STUDIO_DEMO_FAST") else 0.15)   # fast mode for automated tests
         pct = i / steps * 100
         stage = "데이터 준비" if pct <= 10 else "음색 익히기" if pct <= 80 else "발음 다듬기"
         loss = 2.4 * (0.985 ** i) + 0.3

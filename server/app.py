@@ -1,4 +1,5 @@
 """HTTP API + static UI for the studio."""
+import json
 import os
 import shutil
 import subprocess
@@ -238,11 +239,100 @@ def model_dir(mid):
     return d
 
 
+def dir_mb(d):
+    return round(sum(f.stat().st_size for f in Path(d).rglob("*") if f.is_file()) / 1024 ** 2) if Path(d).exists() else 0
+
+
+def model_files(m):
+    """Every file a model needs to speak: its own and imported weights, and what its checkpoints point at."""
+    paths = {Path(w["path"]).resolve() for w in m.get("weights", []) if w.get("path")}
+    for c in m.get("checkpoints", []):
+        paths.add(Path(c["path"]).resolve())
+        for v in (read_json(c["path"], {}) or {}).values():
+            if isinstance(v, str) and v.lower().endswith((".pth", ".ckpt", ".safetensors", ".pt")):
+                paths.add(Path(v).resolve())
+    return paths
+
+
+def all_models():
+    return [m for m in (read_json(p) for p in config.MODELS.glob("*/model.json")) if m]
+
+
+def dependents(mid, only=None):
+    """Other models that use files from this model's folder (continued from it, or built on its import)."""
+    d = (config.MODELS / mid).resolve()
+    out = []
+    for m in all_models():
+        if m["id"] == mid:
+            continue
+        used = [p for p in model_files(m) if d in p.parents]
+        if used and (only is None or any(p in only for p in used)):
+            out.append((m, used))
+    return out
+
+
+def busy(m):
+    if m.get("status") == "training":
+        return "학습 중인 모델이에요. 학습이 끝나거나 중단한 뒤에 해 주세요."
+    j = m.get("eval_job") and manager.get(m["eval_job"])
+    if j and j.get("status") in ("queued", "running", "paused"):
+        return "중간 결과를 점검하는 중이에요. 끝난 뒤에 해 주세요."
+    return None
+
+
 @app.get("/api/models")
 def list_models(source: Optional[str] = None):
-    out = [read_json(p) for p in config.MODELS.glob("*/model.json")]
-    out = [m for m in out if m and (not source or m["source"] == source)]
+    out = [m for m in all_models() if not source or m["source"] == source]
+    for m in out:
+        m["size_mb"] = dir_mb(config.MODELS / m["id"])
     return sorted(out, key=lambda m: -m["created"])
+
+
+@app.delete("/api/models/{mid}")
+def delete_model(mid: str):
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    why = busy(m)
+    if why:
+        err(409, why)
+    deps = dependents(mid)
+    if deps:
+        err(409, "이 모델에서 이어서 만든 모델이 있어서 지울 수 없어요: " + ", ".join(x["name"] for x, _ in deps)
+            + ". 그 모델을 먼저 지워 주세요.")
+    freed = dir_mb(d) + dir_mb(config.OUTPUTS / mid)
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(config.OUTPUTS / mid, ignore_errors=True)
+    return {"ok": True, "freed_mb": freed}
+
+
+@app.post("/api/models/{mid}/tidy")
+def tidy_model(mid: str):
+    """Keep only the checkpoint in use and the recommended one; free the rest of the disk space."""
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    why = busy(m)
+    if why:
+        err(409, why)
+    cks = m.get("checkpoints") or []
+    if not cks:
+        err(400, "정리할 중간 결과가 없어요")
+    keep = {m.get("preferred") or cks[-1]["name"], ((m.get("evaluation") or {}).get("advice") or {}).get("best")}
+    kept = [c for c in cks if c["name"] in keep]
+    before = dir_mb(d)
+    needed = model_files({**m, "checkpoints": kept})
+    for _, used in dependents(mid):   # never remove what another model relies on
+        needed |= set(used)
+    for f in list((d / "weights").rglob("*")) if (d / "weights").exists() else []:
+        if f.is_file() and f.resolve() not in needed:
+            f.unlink()
+    for c in cks:
+        if c not in kept and Path(c["path"]).resolve() not in needed:
+            Path(c["path"]).unlink(missing_ok=True)
+    shutil.rmtree(d / "gsv", ignore_errors=True)   # training-time copies and features
+    m["checkpoints"] = kept
+    m["tidied"] = time.time()
+    write_json(d / "model.json", m)
+    return {"model": m, "freed_mb": max(0, before - dir_mb(d))}
 
 
 @app.get("/api/models/{mid}")
@@ -536,6 +626,76 @@ def output_file(mid: str, name: str):
     if not inside(config.OUTPUTS, p) or not p.exists():
         err(404, "파일이 없어요")
     return FileResponse(p, media_type="audio/wav")
+
+
+class ExportReq(BaseModel):
+    checkpoint: Optional[str] = None   # None = the one in use (preferred or last)
+
+
+GSV_HOWTO = """이 폴더는 학습 스튜디오에서 내보낸 GPT-SoVITS ({version}) 목소리예요.
+
+[GPT-SoVITS 웹 UI에서 쓰기]
+1. {sovits_line}
+2. {gpt_line}
+3. 웹 UI의 추론(TTS) 화면에서 두 모델을 고르고 새로고침하세요.
+4. 참고 음성에 reference.wav를, 참고 문장에 reference.txt의 내용을 넣으세요. 언어: {lang}
+
+[api_v2.py로 쓰기]
+GET /set_sovits_weights?weights_path=<sovits 파일 경로>
+GET /set_gpt_weights?weights_path=<gpt 파일 경로>
+GET /tts?text=...&text_lang={lang}&ref_audio_path=<reference.wav 경로>&prompt_text=<reference.txt 내용>&prompt_lang={lang}
+
+다른 사람의 목소리라면 본인의 동의 없이 공유하거나 쓰지 마세요.
+"""
+
+
+@app.post("/api/models/{mid}/export")
+def export_model(mid: str, req: ExportReq):
+    import zipfile
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    if m["engine"] == "demo":
+        err(400, "데모 엔진 모델은 실제 목소리 파일이 없어서 내보낼 수 없어요")
+    if m["engine"] != "gpt_sovits":
+        err(400, "이 종류의 모델은 아직 내보내기를 지원하지 않아요")
+    eng = ENGINES["gpt_sovits"]
+    st = config.load_settings()
+    root = eng._root(st)
+    cks = m.get("checkpoints") or []
+    want = req.checkpoint or m.get("preferred") or (cks[-1]["name"] if cks else None)
+    pair = eng._pair(m, {"checkpoint": want, "checkpoints": cks}, root or Path("."))
+    ref = m.get("ref") or {}
+    out_dir = config.HOME / "exports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = safe_name(f"{m['name']}-{want or '기본'}".replace("/", "of").replace(" ", "_"))
+    out = out_dir / f"{stem}.zip"
+    base_files = {k: (root / v).resolve() for k, v in eng.BASE.items()} if root else {}
+    lines = {}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for role, folder in (("sovits", f"SoVITS_weights_v2Pro"), ("gpt", "GPT_weights_v2Pro")):
+            src = Path(pair[role]).resolve()
+            if base_files.get(role) == src:   # untrained part: everyone with GPT-SoVITS already has it
+                lines[role] = f"{role.upper()} 모델은 GPT-SoVITS 기본 모델({src.name})을 그대로 고르세요."
+                continue
+            # name the files after the model, so they are recognisable (and unique) in GPT-SoVITS's lists
+            arc = f"{role}/{stem}_{role}{src.suffix}"
+            z.write(src, arc)
+            lines[role] = f"{arc} 파일을 GPT-SoVITS 폴더의 {folder} 폴더에 복사하세요."
+        if ref.get("path") and Path(ref["path"]).exists():
+            z.write(ref["path"], "reference.wav")
+            z.writestr("reference.txt", ref.get("text", ""))
+        lang = st.get("language", "ko")
+        z.writestr("사용법.txt", GSV_HOWTO.format(version="v2Pro", sovits_line=lines["sovits"], gpt_line=lines["gpt"], lang=lang))
+        row = next((r for r in ((m.get("evaluation") or {}).get("rows") or []) if r["name"] == want), None)
+        z.writestr("info.json", json.dumps({
+            "name": m["name"], "engine": "GPT-SoVITS v2Pro", "checkpoint": want, "created": m.get("created"),
+            "settings": (m.get("report") or {}).get("settings"), "data": (m.get("report") or {}).get("data"),
+            "evaluation": row and {"clarity": round(1 - row["cer"], 3), "similarity": row.get("sim")},
+            "made_with": "Train Studio (Apache-2.0)",
+        }, ensure_ascii=False, indent=2))
+    if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
+        subprocess.Popen(["explorer", "/select,", str(out)])
+    return {"path": str(out), "size_mb": round(out.stat().st_size / 1024 ** 2), "checkpoint": want}
 
 
 @app.post("/api/models/{mid}/reveal")
