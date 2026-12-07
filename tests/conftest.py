@@ -25,8 +25,8 @@ def home(tmp_path_factory):
     return tmp_path_factory.mktemp("studio-home")
 
 
-@pytest.fixture(scope="session")
-def server(home):
+def start_server(home):
+    """Run the app on a free port with the given data folder. Returns (url, process)."""
     port = free_port()
     env = dict(os.environ, STUDIO_HOME=str(home), STUDIO_DEMO_FAST="1", STUDIO_NO_REVEAL="1",
                PYTHONIOENCODING="utf-8")
@@ -37,12 +37,16 @@ def server(home):
     for _ in range(100):
         try:
             requests.get(url + "/api/engines", timeout=1)
-            break
+            return url, proc
         except requests.RequestException:
             time.sleep(0.2)
-    else:
-        proc.kill()
-        pytest.fail("server did not start")
+    proc.kill()
+    pytest.fail("server did not start")
+
+
+@pytest.fixture(scope="session")
+def server(home):
+    url, proc = start_server(home)
     yield url
     proc.kill()
     proc.wait()

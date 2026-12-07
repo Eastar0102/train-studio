@@ -937,7 +937,7 @@ function settingsPage() {
         <label>파이썬 경로 (비워 두면 자동)<input class="field" style="height:40px" id="set-sovits-py" value="${esc(g.python)}" placeholder="자동"></label></div></section>
     <section class="card"><h2>받아쓰기</h2>
       <div class="form"><label>받아쓰기 모델<input class="field" style="height:40px" id="set-whisper" value="${esc(s.whisper_model)}"></label>
-        <label>언어<input class="field" style="height:40px" id="set-lang" value="${esc(s.language)}"></label></div></section>
+        <label>언어<select class="field" style="height:40px" id="set-lang">${[['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']].map(([v, t]) => `<option value="${v}" ${s.language === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div></section>
     <div class="actions"><div class="right"><button class="btn primary" data-act="saveSettings">저장</button></div></div>`;
 }
 

@@ -26,11 +26,11 @@ PY = sys.executable
 
 
 class Job:
-    def __init__(self, kind, title, cmd, cwd=None, env=None, meta=None, on_done=None):
+    def __init__(self, kind, title, cmd, cwd=None, env=None, meta=None, on_done=None, before=None):
         self.id = new_id("job-")
         self.kind, self.title, self.cmd = kind, title, cmd
         self.cwd, self.env, self.meta = cwd, env, meta or {}
-        self.on_done = on_done
+        self.on_done, self.before = on_done, before
         self.status = "queued"  # queued running paused done failed canceled
         self.pct, self.stage = 0.0, "대기 중"
         self.checkpoints, self.result, self.error = [], None, None
@@ -93,9 +93,10 @@ class JobManager:
         threading.Thread(target=self._loop, daemon=True).start()
 
     # ---- public API ----
-    def submit(self, kind, title, args, meta=None, on_done=None, cwd=None, env=None, python=None):
+    def submit(self, kind, title, args, meta=None, on_done=None, cwd=None, env=None, python=None, before=None):
+        """before: called right before the worker starts (not at submit time: jobs ahead may still need things)."""
         cmd = [python or PY, "-u"] + args
-        job = Job(kind, title, cmd, cwd=cwd or str(config.ROOT), env=env, meta=meta, on_done=on_done)
+        job = Job(kind, title, cmd, cwd=cwd or str(config.ROOT), env=env, meta=meta, on_done=on_done, before=before)
         with self.cv:
             self.jobs[job.id] = job
             self.queue.append(job)
@@ -149,6 +150,27 @@ class JobManager:
                     pass
         return job.public()
 
+    def shutdown(self):
+        """App is closing: drop what is queued and stop what runs, so no worker keeps the GPU."""
+        with self.cv:
+            for job in list(self.queue):
+                job.status, job.error = "canceled", "앱이 꺼져서 멈췄어요."
+                job.save()
+            self.queue.clear()
+        for job in list(self.jobs.values()):
+            if job.proc and job.status in ("running", "paused"):
+                job.error = "앱이 꺼져서 멈췄어요."
+                self.cancel(job.id)
+
+    @staticmethod
+    def recover():
+        """Job files a previous run left mid-flight (the app closed): they did not finish."""
+        for p in config.JOBS.glob("*.json"):
+            j = read_json(p)
+            if j and j.get("status") in ("queued", "running", "paused"):
+                j.update(status="failed", error="앱이 꺼져서 멈췄어요.", eta_sec=None)
+                write_json(p, j)
+
     def busy_gpu(self):
         return any(j.status in ("running", "paused") for j in self.jobs.values())
 
@@ -181,6 +203,8 @@ class JobManager:
         if job.kind == "train":
             threading.Thread(target=self._sample_gpu, args=(job,), daemon=True).start()
         try:
+            if job.before:
+                job.before()
             job.proc = subprocess.Popen(
                 job.cmd, cwd=job.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,

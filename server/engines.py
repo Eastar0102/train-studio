@@ -107,6 +107,7 @@ class GPTSoVITS(Engine):
     BASE = {"sovits": "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2Pro.pth",
             "gpt": "GPT_SoVITS/pretrained_models/s1v3.ckpt"}
     _proc = None
+    _adopted = False
     _lock = threading.Lock()
     _loaded = {}
 
@@ -154,12 +155,39 @@ class GPTSoVITS(Engine):
             )
         return path
 
+    def _alive(self):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.PORT}/docs", timeout=1)
+            return True
+        except Exception:
+            return False
+
+    def _leftover(self):
+        """A speaking server an earlier run of this app started and left behind (it runs with our config)."""
+        mark = str(config.HOME / "engines" / "gpt_sovits_infer.yaml")
+        try:
+            import psutil
+            for c in psutil.net_connections("tcp"):
+                if c.status == psutil.CONN_LISTEN and c.laddr and c.laddr.port == self.PORT and c.pid:
+                    p = psutil.Process(c.pid)
+                    if mark in p.cmdline():
+                        return p
+        except Exception:
+            pass
+        return None
+
     def stop_server(self):
         with self._lock:
             if self._proc and self._proc.poll() is None:
                 self._proc.kill()
                 self._proc.wait()
-            GPTSoVITS._proc, GPTSoVITS._loaded = None, {}
+            elif (old := self._leftover()) is not None:   # frees its GPU memory before training
+                try:
+                    old.kill()
+                    old.wait(10)
+                except Exception:
+                    pass
+            GPTSoVITS._proc, GPTSoVITS._loaded, GPTSoVITS._adopted = None, {}, False
 
     before_train = stop_server
 
@@ -167,6 +195,11 @@ class GPTSoVITS(Engine):
         with self._lock:
             if self._proc and self._proc.poll() is None:
                 return
+            if self._alive():   # already running (left from before, or started by hand): use it
+                if not GPTSoVITS._adopted:
+                    GPTSoVITS._adopted, GPTSoVITS._loaded = True, {}
+                return
+            GPTSoVITS._adopted = False
             root = self._root(settings)
             GPTSoVITS._proc = subprocess.Popen(
                 [self._python(settings, root), "api_v2.py", "-a", "127.0.0.1", "-p", str(self.PORT),

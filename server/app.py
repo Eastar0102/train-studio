@@ -1,4 +1,5 @@
 """HTTP API + static UI for the studio."""
+import atexit
 import json
 import os
 import shutil
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -20,13 +21,37 @@ from .store import inside, new_id, read_json, safe_name, write_json
 app = FastAPI(title="학습 스튜디오")
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _host_name(netloc):
+    netloc = (netloc or "").lower()
+    if netloc.startswith("["):
+        return netloc.split("]")[0] + "]"
+    return netloc.split(":")[0]
+
+
 @app.middleware("http")
-async def no_stale_ui(request, call_next):
-    """The UI files change with app updates; make the window always load the current ones."""
+async def local_only(request, call_next):
+    """Only this app's own window (and its workers) may use the API.
+
+    The server listens on 127.0.0.1, but a web page open in any browser could still send it
+    requests (cross-site forms, or DNS rebinding with a hostile domain name), and those could
+    delete models or start jobs. Reject requests addressed to another host name, and requests
+    a browser marks as coming from another site.
+    """
     global SELF_URL
+    host = request.headers.get("host", "")
+    if _host_name(host) not in LOCAL_HOSTS:
+        return JSONResponse({"detail": "이 주소로는 열 수 없어요."}, status_code=403)
+    origin = request.headers.get("origin")
+    if origin is not None and origin.split("://", 1)[-1].lower() != host.lower():
+        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않아요."}, status_code=403)
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않아요."}, status_code=403)
     SELF_URL = str(request.base_url)
     resp = await call_next(request)
-    resp.headers.setdefault("Cache-Control", "no-cache")
+    resp.headers.setdefault("Cache-Control", "no-cache")   # UI files change with app updates
     return resp
 
 
@@ -47,9 +72,31 @@ def recover_interrupted():
             write_json(p, m)
     for p in config.MODELS.glob("*/model.json"):
         m = read_json(p)
-        if m and m.get("status") == "training":
-            m["status"] = "interrupted"
+        if not m:
+            continue
+        changed = False
+        if m.get("status") == "training":
+            m["status"], changed = "interrupted", True
+        if m.get("eval_job"):   # an evaluation that was running: let it be started again
+            m.update(eval_job=None, evaluation={"error": "앱이 꺼져서 점검이 멈췄어요. 다시 점검해 주세요."})
+            changed = True
+        if changed:
             write_json(p, m)
+    manager.recover()
+
+
+@atexit.register
+@app.on_event("shutdown")
+def cleanup():
+    """Leave nothing running on the GPU after the window closes."""
+    manager.shutdown()
+    for eng in ENGINES.values():
+        stop = getattr(eng, "stop_server", None)
+        if stop:
+            try:
+                stop()
+            except Exception:
+                pass
 
 
 # ------------------------------------------------------------------ system
@@ -536,9 +583,8 @@ def train(req: TrainReq):
 
     m["status"] = "training"
     write_json(d / "model.json", m)
-    eng.before_train()
     job = manager.submit("train", f"학습: {req.name}", spec["args"], meta={"model_id": mid, "engine": req.engine},
-                         on_done=done,
+                         on_done=done, before=eng.before_train,
                          cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
     m["job_id"] = job.id
     write_json(d / "model.json", m)
