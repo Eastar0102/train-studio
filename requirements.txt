@@ -9,3 +9,4 @@ librosa
 faster-whisper>=1.0
 safetensors
 torch  # install the CUDA build from pytorch.org for GPU training
+pyyaml

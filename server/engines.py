@@ -2,6 +2,7 @@
 
 To add a model family, subclass Engine and register it in ENGINES.
 """
+import json
 import subprocess
 import sys
 import threading
@@ -22,7 +23,10 @@ class Engine:
     rec_min = 10          # minutes of speech recommended for good training
     vram_gb = 8           # rough GPU memory needed for training
     can_train = can_clone = False
+    has_base = False      # can speak with the untrained base model, for before/after comparison
     license_note = ""
+    train_time = "데이터 양에 따라 다름"
+    stages = [["준비", 0, 10], ["학습", 10, 100]]   # label, from %, to % (shown on the training screen)
 
     def status(self, settings):
         return {"ready": False, "note": "아직 지원하지 않아요"}
@@ -35,7 +39,11 @@ class Engine:
             "rec_min": self.rec_min, "vram_gb": self.vram_gb, "fits_gpu": fit,
             "can_train": self.can_train and st["ready"], "can_clone": self.can_clone and st["ready"],
             "ready": st["ready"], "note": st["note"], "license": self.license_note,
+            "has_base": self.has_base, "train_time": self.train_time, "stages": self.stages,
         }
+
+    def before_train(self):
+        """Free GPU memory held by this engine before a training job starts."""
 
     def train_job(self, model_dir, manifest, params):
         raise NotImplementedError
@@ -50,7 +58,9 @@ class DemoEngine(Engine):
     desc = "실제 음성을 만들지는 않아요. 데이터 정리부터 학습, 체크포인트, 써보기까지 흐름을 확인하는 용도예요."
     tags = ["설치 필요 없음", "흐름 확인용"]
     rec_min, vram_gb = 1, 0
-    can_train = can_clone = True
+    can_train = can_clone = has_base = True
+    train_time = "약 30초 (데모)"
+    stages = [["데이터 준비", 0, 10], ["음색 익히기", 10, 80], ["발음 다듬기", 80, 100]]
 
     def status(self, settings):
         return {"ready": True, "note": "바로 쓸 수 있어요"}
@@ -88,10 +98,14 @@ class GPTSoVITS(Engine):
     desc = "적은 데이터로도 목소리를 잘 따라 해요. 처음이라면 이 모델이 무난해요."
     tags = ["한국어", "빠른 복제 가능", "적은 데이터"]
     rec_min, vram_gb = 10, 8
-    can_clone = True
-    can_train = False   # wired up in the next step, against the installed repo's own scripts
+    can_clone = can_train = has_base = True
     license_note = "MIT"
+    train_time = "약 10~40분 (데이터 양에 따라)"
+    stages = [["데이터 분석", 0, 22], ["음색 익히기 (SoVITS)", 22, 62], ["말투 익히기 (GPT)", 62, 100]]
     PORT = 9880
+    # v2Pro base weights, relative to the GPT-SoVITS folder
+    BASE = {"sovits": "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2Pro.pth",
+            "gpt": "GPT_SoVITS/pretrained_models/s1v3.ckpt"}
     _proc = None
     _lock = threading.Lock()
     _loaded = {}
@@ -114,20 +128,49 @@ class GPTSoVITS(Engine):
             return {"ready": False, "note": "설정에서 GPT-SoVITS 설치 폴더를 지정해 주세요"}
         if not (root / "api_v2.py").exists():
             return {"ready": False, "note": "지정한 폴더에서 api_v2.py를 찾지 못했어요"}
-        return {"ready": True, "note": "빠른 복제 가능 · 학습 연결은 준비 중"}
+        missing = [p for p in self.BASE.values() if not (root / p).exists()]
+        if missing:
+            return {"ready": False, "note": "v2Pro 기본 모델 파일이 없어요: " + ", ".join(Path(m).name for m in missing)}
+        return {"ready": True, "note": "빠른 복제와 학습 모두 가능"}
 
     def _get(self, path, params, timeout=300):
         url = f"http://127.0.0.1:{self.PORT}{path}?" + urllib.parse.urlencode(params)
         with urllib.request.urlopen(url, timeout=timeout) as r:
             return r.read()
 
+    def _infer_config(self, root):
+        """Our own copy of tts_infer.yaml, so the user's GPT-SoVITS settings are never rewritten."""
+        path = config.HOME / "engines" / "gpt_sovits_infer.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text(
+                "custom:\n"
+                "  bert_base_path: GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large\n"
+                "  cnhuhbert_base_path: GPT_SoVITS/pretrained_models/chinese-hubert-base\n"
+                "  device: cuda\n  is_half: true\n"
+                f"  t2s_weights_path: {self.BASE['gpt']}\n  version: v2Pro\n"
+                f"  vits_weights_path: {self.BASE['sovits']}\n",
+                encoding="utf-8",
+            )
+        return path
+
+    def stop_server(self):
+        with self._lock:
+            if self._proc and self._proc.poll() is None:
+                self._proc.kill()
+                self._proc.wait()
+            GPTSoVITS._proc, GPTSoVITS._loaded = None, {}
+
+    before_train = stop_server
+
     def _ensure_server(self, settings):
         with self._lock:
             if self._proc and self._proc.poll() is None:
                 return
             root = self._root(settings)
-            self._proc = subprocess.Popen(
-                [self._python(settings, root), "api_v2.py", "-a", "127.0.0.1", "-p", str(self.PORT)],
+            GPTSoVITS._proc = subprocess.Popen(
+                [self._python(settings, root), "api_v2.py", "-a", "127.0.0.1", "-p", str(self.PORT),
+                 "-c", str(self._infer_config(root))],
                 cwd=str(root), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             GPTSoVITS._loaded = {}
@@ -141,14 +184,33 @@ class GPTSoVITS(Engine):
                     time.sleep(0.5)
             raise RuntimeError("GPT-SoVITS 서버가 2분 안에 켜지지 않았어요.")
 
+    def _pair(self, model, opts, root):
+        """Which SoVITS + GPT weights to speak with."""
+        pair = {k: str(root / v) for k, v in self.BASE.items()}
+        want = opts.get("checkpoint")
+        if want == "base":
+            return pair
+        for w in model.get("weights", []):  # imported weights override the base
+            pair["gpt" if w["role"] == "gpt" else "sovits"] = w["path"]
+        cks = opts.get("checkpoints") or []
+        ck = next((c for c in cks if c["name"] == want), cks[-1] if cks else None)
+        if ck:
+            try:
+                pair.update(json.loads(Path(ck["path"]).read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                pass
+        return pair
+
     def synth(self, model, text, opts, out_path):
         settings = config.load_settings()
+        root = self._root(settings)
+        GPTSoVITS.PORT = int(settings["engines"]["gpt_sovits"].get("port") or 9880)
         self._ensure_server(settings)
-        for w in model.get("weights", []):
-            key = "set_gpt_weights" if w["role"] == "gpt" else "set_sovits_weights"
-            if self._loaded.get(key) != w["path"]:
-                self._get("/" + key, {"weights_path": w["path"]})
-                self._loaded[key] = w["path"]
+        for role, path in self._pair(model, opts, root).items():
+            key = "set_gpt_weights" if role == "gpt" else "set_sovits_weights"
+            if self._loaded.get(key) != path:
+                self._get("/" + key, {"weights_path": path})
+                self._loaded[key] = path
         ref = model.get("ref") or {}
         if not ref.get("path"):
             raise RuntimeError("참고할 목소리 문장이 없어요. 데이터를 골라 주세요.")
@@ -160,6 +222,15 @@ class GPTSoVITS(Engine):
         })
         Path(out_path).write_bytes(audio)
         return out_path
+
+    def train_job(self, model_dir, manifest, params):
+        settings = config.load_settings()
+        root = self._root(settings)
+        return {
+            "args": ["-m", "server.workers.gsv_train", str(model_dir), str(manifest), str(params.get("epochs", 8))],
+            "env": {"GSV_ROOT": str(root), "GSV_PYTHON": self._python(settings, root),
+                    "STUDIO_LANG": settings.get("language", "ko")},
+        }
 
 
 class Planned(Engine):

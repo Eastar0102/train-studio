@@ -362,7 +362,9 @@ def train(req: TrainReq):
 
     m["status"] = "training"
     write_json(d / "model.json", m)
-    job = manager.submit("train", f"학습: {req.name}", spec["args"], meta={"model_id": mid}, on_done=done,
+    eng.before_train()
+    job = manager.submit("train", f"학습: {req.name}", spec["args"], meta={"model_id": mid, "engine": req.engine},
+                         on_done=done,
                          cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
     m["job_id"] = job.id
     write_json(d / "model.json", m)
@@ -385,14 +387,14 @@ def speak(mid: str, req: SpeakReq):
     text = req.text.strip()[:500]
     if not text:
         err(400, "읽을 문장을 입력해 주세요")
-    opts = {"speed": max(0.5, min(2.0, req.speed))}
+    cks = m.get("checkpoints") or []
+    if not cks and m.get("job_id"):  # still training: use what the job has saved so far
+        cks = (manager.get(m["job_id"]) or {}).get("checkpoints") or []
+    opts = {"speed": max(0.5, min(2.0, req.speed)), "checkpoint": req.checkpoint, "checkpoints": cks}
     if m["engine"] == "demo":
         if req.checkpoint == "base":
             opts["quality"] = 0.15
         else:
-            cks = m.get("checkpoints") or []
-            if not cks and m.get("job_id"):  # still training: use what the job has saved so far
-                cks = (manager.get(m["job_id"]) or {}).get("checkpoints") or []
             ck = next((c for c in cks if c["name"] == req.checkpoint), cks[-1] if cks else None)
             opts["quality"] = (read_json(ck["path"], {}) or {}).get("quality", 1.0) if ck else 0.6
     out_dir = config.OUTPUTS / mid

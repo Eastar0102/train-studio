@@ -1,0 +1,257 @@
+"""Worker: fine-tune GPT-SoVITS (v2Pro) on the clips chosen in the app.
+
+python -m server.workers.gsv_train <model_dir> <train_clips.json> <epochs>
+env: GSV_ROOT (GPT-SoVITS install folder), GSV_PYTHON (its python), STUDIO_LANG
+
+Runs the same steps as the GPT-SoVITS web UI (1A text, 1B hubert + speaker vector,
+1C semantic tokens, SoVITS training, GPT training), but every output goes into
+<model_dir>, never into the GPT-SoVITS folder.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import yaml
+
+VERSION = "v2Pro"
+PRE_S2G = "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2Pro.pth"
+PRE_S2D = "GPT_SoVITS/pretrained_models/v2Pro/s2Dv2Pro.pth"
+PRE_S1 = "GPT_SoVITS/pretrained_models/s1v3.ckpt"
+BERT = "GPT_SoVITS/pretrained_models/chinese-roberta-wwm-ext-large"
+HUBERT = "GPT_SoVITS/pretrained_models/chinese-hubert-base"
+SV = "GPT_SoVITS/pretrained_models/sv/pretrained_eres2netv2w24s4ep4.ckpt"
+EXP = "studio"
+
+
+def emit(**ev):
+    print("@@" + json.dumps(ev, ensure_ascii=False), flush=True)
+
+
+def fail(msg):
+    emit(type="error", message=msg)
+    sys.exit(1)
+
+
+class Runner:
+    def __init__(self, root, py, env):
+        self.root, self.py, self.env = root, py, env
+
+    def run(self, script, extra_env=None, args=(), lo=0, hi=100, stage="", watch=None, on_line=None):
+        """Run one GPT-SoVITS script; map its progress (0..1 from watch) onto lo..hi."""
+        emit(type="progress", pct=lo, stage=stage)
+        env = dict(self.env, **(extra_env or {}))
+        cmd = [self.py, "-s", script, *args]
+        print("$ " + " ".join(cmd), flush=True)
+        p = subprocess.Popen(
+            cmd, cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        stop = threading.Event()
+
+        def ticker():
+            last = -1
+            while not stop.wait(1.0):
+                if watch:
+                    f = max(0.0, min(1.0, watch()))
+                    pct = lo + (hi - lo) * f
+                    if abs(pct - last) >= 0.1:
+                        emit(type="progress", pct=round(pct, 2), stage=stage)
+                        last = pct
+
+        t = threading.Thread(target=ticker, daemon=True)
+        t.start()
+        tail = []
+        for line in p.stdout:
+            line = line.rstrip()
+            if not line or "\r" in line:
+                continue
+            print(line, flush=True)
+            tail = (tail + [line])[-20:]
+            if on_line:
+                on_line(line)
+        code = p.wait()
+        stop.set()
+        if code != 0:
+            joined = "\n".join(tail)
+            if "out of memory" in joined.lower():
+                fail("그래픽카드 메모리가 부족해요. 다른 프로그램을 닫거나 고급 설정에서 반복 횟수를 줄여 보세요.")
+            fail(f"{stage} 단계에서 멈췄어요. '자세한 기록 보기'에서 원인을 확인해 주세요.")
+        emit(type="progress", pct=hi, stage=stage)
+
+
+def free_vram_gb():
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return torch.cuda.mem_get_info()[0] / 1024 ** 3
+    except Exception:
+        pass
+    return 0.0
+
+
+def main(model_dir, manifest, epochs):
+    root = Path(os.environ["GSV_ROOT"]).resolve()
+    py = os.environ["GSV_PYTHON"]
+    lang = os.environ.get("STUDIO_LANG", "ko")
+    model_dir = Path(model_dir).resolve()
+    clips = json.loads(Path(manifest).read_text(encoding="utf-8"))
+    if len(clips) < 4:
+        fail("학습하려면 문장이 4개 이상 필요해요. 데이터를 더 넣어 주세요.")
+
+    s2_epochs = max(1, int(epochs))
+    s1_epochs = max(2, round(s2_epochs * 15 / 8))
+    # both trainers only write weights on multiples of save_every, so round the
+    # epoch counts to a multiple: the last epoch is then always saved
+    s2_every = max(1, s2_epochs // 2)
+    s2_epochs = s2_every * (s2_epochs // s2_every)
+    s1_every = max(1, s1_epochs // 3)
+    s1_epochs = s1_every * (s1_epochs // s1_every)
+    batch = max(1, min(8, int(free_vram_gb() // 2)))
+    print(f"문장 {len(clips)}개 · SoVITS {s2_epochs}회 · GPT {s1_epochs}회 · batch {batch}", flush=True)
+
+    work = model_dir / "gsv"
+    wav_dir, exp = work / "wavs", work / "exp"
+    sov_dir, gpt_dir = model_dir / "weights" / "sovits", model_dir / "weights" / "gpt"
+    ck_dir = model_dir / "checkpoints"
+    # the trainers save into these log folders but do not create them themselves
+    for d in (wav_dir, exp, exp / f"logs_s2_{VERSION}", exp / f"logs_s1_{VERSION}", sov_dir, gpt_dir, ck_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # dataset list in GPT-SoVITS format: path|speaker|lang|text
+    lines = []
+    for i, c in enumerate(clips):
+        dst = wav_dir / f"{i:05d}.wav"
+        if not dst.exists():
+            shutil.copyfile(c["path"], dst)
+        text = " ".join(c["text"].replace("|", " ").split())
+        if text:
+            lines.append(f"{dst}|studio|{lang}|{text}")
+    inp_list = work / "train.list"
+    inp_list.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    n = len(lines)
+
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", KMP_DUPLICATE_LIB_OK="TRUE",
+               version=VERSION, is_half="True", _CUDA_VISIBLE_DEVICES="0", i_part="0", all_parts="1",
+               exp_name=EXP, opt_dir=str(exp), inp_text=str(inp_list), inp_wav_dir="", hz="25hz")
+    r = Runner(str(root), py, env)
+    count = lambda d, pat="*": (lambda: len(list((exp / d).glob(pat))) / n if (exp / d).exists() else 0)
+
+    # ---- 1A: text -> phonemes + BERT features
+    r.run("GPT_SoVITS/prepare_datasets/1-get-text.py", {"bert_pretrained_dir": BERT},
+          lo=0, hi=5, stage="문장 분석", watch=count("3-bert"))
+    part = exp / "2-name2text-0.txt"
+    text_lines = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
+    if not "".join(text_lines):
+        fail("문장을 분석하지 못했어요. 받아쓴 문장이 비어 있지 않은지 확인해 주세요.")
+    (exp / "2-name2text.txt").write_text("\n".join(text_lines) + "\n", encoding="utf-8")
+    part.unlink()
+
+    # ---- 1B: hubert features + 32k wavs, then speaker vectors (Pro)
+    r.run("GPT_SoVITS/prepare_datasets/2-get-hubert-wav32k.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
+          lo=5, hi=15, stage="소리 특징 추출", watch=count("4-cnhubert"))
+    r.run("GPT_SoVITS/prepare_datasets/2-get-sv.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
+          lo=15, hi=18, stage="목소리 특징 추출", watch=count("7-sv_cn"))
+
+    # ---- 1C: semantic tokens
+    s2_base = root / f"GPT_SoVITS/configs/s2{VERSION}.json"
+    r.run("GPT_SoVITS/prepare_datasets/3-get-semantic.py",
+          {"pretrained_s2G": PRE_S2G, "s2config_path": str(s2_base)}, lo=18, hi=22, stage="소리 토큰 만들기")
+    part = exp / "6-name2semantic-0.tsv"
+    sem = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
+    (exp / "6-name2semantic.tsv").write_text("\n".join(["item_name\tsemantic_audio"] + sem) + "\n", encoding="utf-8")
+    part.unlink(missing_ok=True)
+
+    seen = set()
+
+    def new_files(d, pat):
+        out = []
+        for p in sorted(d.glob(pat), key=lambda p: p.stat().st_mtime):
+            if p.name not in seen:
+                seen.add(p.name)
+                out.append(p)
+        return out
+
+    def checkpoint(name, pct, sovits, gpt):
+        path = ck_dir / f"{len(list(ck_dir.glob('*.json'))):02d}.json"
+        path.write_text(json.dumps({"sovits": str(sovits), "gpt": str(gpt)}, ensure_ascii=False), encoding="utf-8")
+        emit(type="checkpoint", name=name, pct=round(pct), path=str(path))
+
+    # ---- SoVITS (timbre)
+    s2 = json.loads(s2_base.read_text(encoding="utf-8"))
+    s2["train"].update(batch_size=batch, epochs=s2_epochs, text_low_lr_rate=0.4, pretrained_s2G=PRE_S2G,
+                       pretrained_s2D=PRE_S2D, if_save_latest=True, if_save_every_weights=True,
+                       save_every_epoch=s2_every, gpu_numbers="0", grad_ckpt=False, lora_rank="32")
+    s2["model"]["version"] = VERSION
+    s2["data"]["exp_dir"] = s2["s2_ckpt_dir"] = str(exp)
+    s2["save_weight_dir"] = str(sov_dir)
+    s2["name"], s2["version"] = EXP, VERSION
+    s2_cfg = work / "s2.json"
+    s2_cfg.write_text(json.dumps(s2), encoding="utf-8")
+    train_log = exp / "train.log"
+
+    def s2_progress():
+        for p in new_files(sov_dir, "*.pth"):
+            m = re.search(r"_e(\d+)_", p.name)
+            e = int(m.group(1)) if m else s2_epochs
+            checkpoint(f"음색 {e}/{s2_epochs}회", 22 + 40 * e / s2_epochs, p, root / PRE_S1)
+        try:
+            done = [int(x) for x in re.findall(r"====> Epoch: (\d+)", train_log.read_text(encoding="utf-8", errors="ignore"))]
+        except OSError:
+            done = []
+        return (max(done) if done else 0) / s2_epochs
+
+    r.run("GPT_SoVITS/s2_train.py", args=("--config", str(s2_cfg)), lo=22, hi=62,
+          stage="음색 익히기 (SoVITS)", watch=s2_progress)
+    s2_progress()
+    sov_final = max(sov_dir.glob("*.pth"), key=lambda p: p.stat().st_mtime, default=None)
+    if not sov_final:
+        fail("SoVITS 학습 결과 파일이 만들어지지 않았어요.")
+
+    # ---- GPT (speaking style / prosody)
+    s1 = yaml.safe_load((root / "GPT_SoVITS/configs/s1longer-v2.yaml").read_text(encoding="utf-8"))
+    s1["train"].update(batch_size=batch, epochs=s1_epochs, save_every_n_epoch=s1_every, if_save_every_weights=True,
+                       if_save_latest=True, if_dpo=False, half_weights_save_dir=str(gpt_dir), exp_name=EXP)
+    s1["pretrained_s1"] = PRE_S1
+    s1["train_semantic_path"] = str(exp / "6-name2semantic.tsv")
+    s1["train_phoneme_path"] = str(exp / "2-name2text.txt")
+    s1["output_dir"] = str(exp / f"logs_s1_{VERSION}")
+    s1_cfg = work / "s1.yaml"
+    s1_cfg.write_text(yaml.dump(s1, default_flow_style=False, allow_unicode=True), encoding="utf-8")
+    s1_epoch = [0]
+
+    def s1_line(line):
+        m = re.search(r"Epoch (\d+):", line)
+        if m:
+            s1_epoch[0] = max(s1_epoch[0], int(m.group(1)))
+
+    def s1_progress():
+        for p in new_files(gpt_dir, "*.ckpt"):
+            m = re.search(r"-e(\d+)\.ckpt$", p.name)
+            e = int(m.group(1)) if m else s1_epochs
+            name = "최종" if e >= s1_epochs else f"말투 {e}/{s1_epochs}회"
+            checkpoint(name, 62 + 37 * e / s1_epochs, sov_final, p)
+        return s1_epoch[0] / s1_epochs
+
+    r.run("GPT_SoVITS/s1_train.py", args=("--config_file", str(s1_cfg)), lo=62, hi=99,
+          stage="말투 익히기 (GPT)", watch=s1_progress, on_line=s1_line)
+    s1_progress()
+    if not list(gpt_dir.glob("*.ckpt")):
+        fail("GPT 학습 결과 파일이 만들어지지 않았어요.")
+
+    # keep the finished weights, drop the bulky intermediate features
+    # (the logs_* folders hold multi-GB resume checkpoints; the usable weights are in weights/)
+    for d in ("3-bert", "4-cnhubert", "5-wav32k", "7-sv_cn", f"logs_s2_{VERSION}", f"logs_s1_{VERSION}"):
+        shutil.rmtree(exp / d, ignore_errors=True)
+    emit(type="result", data={"sovits": str(sov_final), "gpt": str(max(gpt_dir.glob('*.ckpt'), key=lambda p: p.stat().st_mtime))})
+    emit(type="progress", pct=100, stage="완료")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:4])

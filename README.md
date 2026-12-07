@@ -27,7 +27,7 @@ An easy desktop app for training your own voice and language models. [English be
 | 탭 | 엔진 | 상태 |
 |---|---|---|
 | TTS | 데모 엔진 | ✅ 전체 흐름 동작 (실제 음성 대신 확인용 소리) |
-| TTS | GPT-SoVITS | 🟡 빠른 복제 연결 코드 있음 (실제 설치로는 아직 확인하지 않음) · 학습 연결 예정 |
+| TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 (SoVITS + GPT 미세조정, 중간 결과 비교) |
 | TTS | F5-TTS · CosyVoice 2 · XTTS v2 | ⏳ 예정 |
 | STT | Whisper 파인튜닝 | ⏳ 예정 |
 | LLM | Unsloth 등 | ⏳ 예정 |
@@ -55,7 +55,9 @@ python run.py --browser  # 웹 브라우저로 열기
 
 ### GPT-SoVITS 연결
 
-[GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)를 따로 설치한 뒤, 앱의 **설정 → GPT-SoVITS 연결**에 설치 폴더(`api_v2.py`가 있는 곳)를 지정하세요. 통합 패키지라면 안에 들어 있는 `runtime` 파이썬을 자동으로 써요.
+[GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)를 따로 설치한 뒤, 앱의 **설정 → GPT-SoVITS 연결**에 설치 폴더(`api_v2.py`가 있는 곳)를 지정하세요. 통합 패키지라면 안에 들어 있는 `runtime` 파이썬을 자동으로 써요. 지금은 **v2Pro** 기본 모델(`s2Gv2Pro.pth`, `s1v3.ckpt`)이 있는 설치를 지원해요.
+
+학습 결과와 중간 파일은 모두 학습 스튜디오의 `data/models/<모델>` 안에 저장돼요. GPT-SoVITS 폴더의 파일이나 설정(`tts_infer.yaml` 등)은 건드리지 않아요.
 
 ## 라이선스 안내
 
@@ -87,7 +89,7 @@ python run.py --browser  # 웹 브라우저로 열기
 
 ### Status
 
-Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS zero-shot cloning is wired up but not yet tested against a real install; training integration is next. F5-TTS, CosyVoice 2, XTTS v2, STT (Whisper) and LLM tabs are planned.
+Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. F5-TTS, CosyVoice 2, XTTS v2, STT (Whisper) and LLM tabs are planned.
 
 ### Install (Windows)
 

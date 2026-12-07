@@ -482,7 +482,7 @@ function step3() {
   const direct = S.model === CUSTOM && S.use === 'direct';
   const modes = [
     { id: 'clone', title: '빠른 복제', desc: '학습 없이 짧은 문장 하나를 참고해서 바로 흉내 내요. 일단 들어보고 싶을 때 좋아요.', time: '1분 이내', q: '보통', ok: e.can_clone, why: e.note },
-    { id: 'train', title: '고품질 학습', desc: '정리한 문장 전체로 목소리를 익혀요. 억양과 발음이 훨씬 자연스러워져요.', time: e.id === 'demo' ? '약 30초 (데모)' : '데이터 양에 따라 다름', q: '높음', ok: e.can_train && !direct, why: direct ? '바로 써보기를 골랐어요' : e.note },
+    { id: 'train', title: '고품질 학습', desc: '정리한 문장 전체로 목소리를 익혀요. 억양과 발음이 훨씬 자연스러워져요.', time: e.train_time || '데이터 양에 따라 다름', q: '높음', ok: e.can_train && !direct, why: direct ? '바로 써보기를 골랐어요' : e.note },
   ];
   if (!S.mode || !modes.find((m) => m.id === S.mode && m.ok)) S.mode = (modes.find((m) => m.id === 'train' && m.ok) || modes.find((m) => m.ok) || {}).id || null;
   const sel = pickedDs();
@@ -508,19 +508,18 @@ function trainProgress() {
   const j = S.trainJob;
   const done = j.status === 'done', failed = j.status === 'failed', canceled = j.status === 'canceled';
   const title = done ? '학습 완료' : failed ? '학습이 멈췄어요' : canceled ? '학습을 중단했어요' : j.status === 'paused' ? '일시정지됨' : j.status === 'queued' ? '순서를 기다리는 중' : '목소리를 익히는 중';
-  const stages = [['데이터 준비', 0, 10], ['음색 익히기', 10, 80], ['발음 다듬기', 80, 100]].map(([l, a, b]) => {
+  const eng = engineById((j.meta && j.meta.engine) || effEngineId());
+  const stages = ((eng && eng.stages) || [['준비', 0, 10], ['학습', 10, 100]]).map(([l, a, b]) => {
     const st = j.pct >= b ? 'done' : j.pct > a ? 'run' : '';
     return `<div class="stage ${st}"><i></i><span>${l}</span><em>${st === 'done' ? '완료' : st === 'run' ? '진행 중' : '대기'}</em></div>`;
   }).join('');
-  const marks = ['25%', '50%', '75%', '최종'];
-  const cks = marks.map((name) => {
-    const ck = j.checkpoints.find((c) => c.name === name);
-    const key = 'ck:' + name;
-    return `<div class="listrow" style="opacity:${ck ? 1 : 0.5}">
-      <button class="round" data-act="playCk" data-arg="${name}" ${ck ? '' : 'disabled'} aria-label="${name} 듣기">${S.playing === key ? I.pause : I.play}</button>
-      <span style="flex:1">${name === '최종' ? '최종 결과' : name + ' 지점'}</span>
-      <span class="small">${S.playing === key + ':loading' ? '만드는 중…' : S.playing === key ? '재생 중' : ck ? '들을 수 있음' : '아직 학습 중'}</span></div>`;
-  }).join('');
+  const cks = (j.checkpoints || []).map((ck) => {
+    const name = ck.name, key = 'ck:' + name;
+    return `<div class="listrow">
+      <button class="round" data-act="playCk" data-arg="${esc(name)}" aria-label="${esc(name)} 듣기">${S.playing === key ? I.pause : I.play}</button>
+      <span style="flex:1">${name === '최종' ? '최종 결과' : esc(name) + ' 지점'}</span>
+      <span class="small">${S.playing === key + ':loading' ? '만드는 중…' : S.playing === key ? '재생 중' : '들을 수 있음'}</span></div>`;
+  }).join('') || `<div class="empty small">${done || failed || canceled ? '저장된 중간 결과가 없어요' : '첫 중간 결과가 저장되면 여기에 나타나요'}</div>`;
   return `<div class="row"><section class="card col-main" style="padding:24px">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>${title}</h2><span class="small">${done || failed || canceled ? '' : esc(j.stage) + ' · ' + fmtEta(j.eta_sec)}</span></div>
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
@@ -550,8 +549,8 @@ function step4() {
     `<button class="chip ${S.speed === v ? 'on' : ''}" aria-pressed="${S.speed === v}" data-act="speed" data-arg="${v}">${l}</button>`).join('');
   const isDemo = m.engine === 'demo';
   const cmp = [];
-  if (isDemo) cmp.push(['base', '원래 모델', '학습 전 기본 목소리']);
-  for (const c of m.checkpoints || []) cmp.push([c.name, c.name === '최종' ? '최종 모델' : c.name + ' 지점', c.name === '최종' ? '추천' : '학습 중간 결과']);
+  if (engineById(m.engine)?.has_base && (isDemo || m.source === 'train')) cmp.push(['base', '원래 모델', '학습 전 기본 목소리']);
+  for (const c of m.checkpoints || []) cmp.push([c.name, c.name === '최종' ? '최종 모델' : esc(c.name) + ' 지점', c.name === '최종' ? '추천' : '학습 중간 결과']);
   const cmpRows = cmp.map(([name, label, sub]) => {
     const key = 'cmp:' + name;
     return `<div class="listrow ${S.playing === key ? 'on' : ''}"><button class="round" data-act="compare" data-arg="${name}" aria-label="${label} 듣기">${S.playing === key ? I.pause : I.play}</button>
