@@ -56,8 +56,13 @@ def main(ds_id):
         emit(type="progress", pct=2 + 96 * done_sec / total_sec, stage=f"소리 변환: {f['name']}")
         to_wav(src, wav)
         y, sr = sf.read(str(wav), dtype="float32")
+        # Hand Whisper decoded 16 kHz samples instead of a path, so it never goes through
+        # PyAV (whose API changes have broken faster-whisper's own decoder before).
+        wav16 = work / f"{fi:03d}_16k.wav"
+        to_wav(src, wav16, sr=16000)
+        y16, _ = sf.read(str(wav16), dtype="float32")
         segments, _ = model.transcribe(
-            str(wav), language=settings.get("language") or None, vad_filter=True,
+            y16, language=settings.get("language") or None, vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400}, beam_size=5,
             condition_on_previous_text=False,
         )
