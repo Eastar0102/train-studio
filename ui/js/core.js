@@ -78,6 +78,7 @@ const S = {
   stt: { step: 1, picked: new Set(), name: '', epochs: 5, job: null, install: null, active: null,
     hot: '', busy: false, tries: [], showReport: false, filter: 'all' },
   // LLM tab: text data of its own (conversations, Q&A sheets), training, chat and export
+  llmAdd: { source: 'hub', where: '', name: '', res: null, busy: false },
   llm: { step: 1, model: 'qwen3_4b', data: [], picked: new Set(), samples: {}, limit: {}, uploading: false,
     name: '', system: '', epochs: null, job: null, active: null, ck: null, chat: [], msg: '', busy: false,
     compare: false, temp: 0.7, showReport: false, gguf: {}, ollamaBusy: false },

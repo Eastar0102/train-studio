@@ -637,16 +637,35 @@ class LLM(ServedEngine):
              hint="같은 값이면 시험 대화와 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
     ]
 
-    def __init__(self, id, name, desc, tags, vram_gb, license_note):
+    def __init__(self, id, name, desc, tags, vram_gb, license_note, custom=None):
         super().__init__()
         self.id, self.name, self.desc, self.tags = id, name, desc, tags
         self.files, self.vram_gb, self.license_note = id, vram_gb, license_note
+        self.custom = custom        # a model the user added (server/llm_bases.py), or None
+        self.local = custom["path"] if custom and custom["source"] == "folder" else None
+        if self.local:
+            self.files = None       # used where it is: nothing to download
 
     def status(self, settings):
+        if self.local and not (Path(self.local) / "config.json").is_file():
+            return {"ready": False, "note": f"모델 폴더를 찾지 못했어요 ({self.local}). 옮겼다면 목록에서 빼고 다시 추가해 주세요."}
         todo = self.todo()
         if not todo:
             return {"ready": True, "note": "학습과 대화 모두 가능"}
         return {"ready": False, "note": "먼저 준비해야 해요 (" + " · ".join(t["label"] for t in todo) + ")"}
+
+    def _env(self):
+        return {self.files_env: self.local} if self.local else super()._env()
+
+    def base_gb(self):
+        """Size of the base model's files (the GGUF export needs room for a merged copy)."""
+        from . import model_files
+        return self.custom["gb"] if self.local else model_files.CATALOG[self.files]["gb"]
+
+    def info(self, settings, gpu_gb=None):
+        c = self.custom
+        return {**super().info(settings, gpu_gb), "base_gb": self.base_gb(),
+                "custom": c and {k: c.get(k) for k in ("source", "path", "repo", "url", "arch", "params_b", "gb")}}
 
     def train_job(self, model_dir, manifest, params):
         from . import envs
@@ -731,6 +750,25 @@ LLMS = [
 ]
 
 
+def custom_llm(c):
+    """One model the user added (server/llm_bases.py) as an LLM like the built-in ones."""
+    where = "내 PC의 폴더" if c["source"] == "folder" else "Hugging Face"
+    lic = c.get("license") or "직접 확인해 주세요"
+    return LLM(c["id"], c["name"], f"직접 추가한 {c['arch']} 모델이에요 (약 {c['params_b']:.1f}B, {where}).",
+               ["직접 추가", c["arch"]], c["vram_gb"], lic, custom=c)
+
+
+def load_custom_llms():
+    """Bring ENGINES in line with the user's list of added models (after adding or removing one)."""
+    from . import llm_bases
+    want = {c["id"]: c for c in llm_bases.entries()}
+    for eid in [k for k, e in ENGINES.items() if getattr(e, "custom", None) and k not in want]:
+        ENGINES.pop(eid).stop_server()
+    for eid, c in want.items():
+        if eid not in ENGINES:
+            ENGINES[eid] = custom_llm(c)
+
+
 class Planned(Engine):
     def __init__(self, id, name, desc, tags, rec_min, vram_gb, license_note):
         self.id, self.name, self.desc, self.tags = id, name, desc, tags
@@ -752,3 +790,4 @@ ENGINES = {e.id: e for e in [
     Whisper(),
     *LLMS,
 ]}
+load_custom_llms()

@@ -52,6 +52,7 @@ function llmStep1() {
   return `<div class="row"><div class="col-main">
     <section class="card"><div><h2>어떤 모델에 가르칠까요?</h2><p class="sub">클수록 똑똑하지만 학습이 오래 걸려요. 처음이라면 추천 모델로 시작하세요.</p></div>
       <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}</div>
+      <p class="small" style="margin:0">다른 모델을 쓰고 싶다면 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 다운로드</button>에서 Hugging Face 주소나 PC의 모델 폴더로 추가할 수 있어요.</p>
       ${e && !e.ready ? `<div class="panel"><h3>${esc(e.name)}을(를) 쓰려면 먼저 준비해야 해요</h3>
         <p class="small" style="margin:0">한 번만 하면 돼요. LLM 실행 도구는 모든 LLM이 같이 쓰니, 두 번째 모델부터는 모델 파일만 받아요.</p>${prepBody(e, 'step')}</div>` : ''}</section>
     ${llmDataCard()}
@@ -265,7 +266,7 @@ function llmStep4() {
 function llmGguf(m) {
   const j = S.llm.gguf[m.id];
   const e = engineById(m.engine) || {};
-  const f = (S.mfiles || []).find((x) => x.id === m.engine);
+  const gb = e.base_gb;
   const g = m.gguf;
   if (j && live(j)) {
     const pct = Math.floor(j.pct || 0);
@@ -276,8 +277,8 @@ function llmGguf(m) {
   const how = `<p class="small" style="margin:0">Ollama와 LM Studio가 읽는 GGUF 파일 하나로 만들어요. 학습한 부분을 기본 모델에 합쳐서 8비트로 줄여요 (원래와 거의 같은 품질).</p>`;
   if (!g) {
     return `${how}${j && j.status === 'failed' ? `<span class="hint-warn">${esc(j.error || '만들지 못했어요')}</span>` : ''}
-      <button class="btn" data-act="llmGguf" data-arg="${m.id}" ${e.ready ? '' : 'disabled'}>GGUF 파일 만들기${f ? ` (약 ${(f.gb * 0.53).toFixed(1)}GB)` : ''}</button>
-      <p class="small" style="margin:0">몇 분~수십 분 걸리고, 그동안 잠깐 ${f ? `${(f.gb * 1.6).toFixed(0)}GB` : '모델 크기의 1.6배'} 정도 저장 공간을 써요.</p>`;
+      <button class="btn" data-act="llmGguf" data-arg="${m.id}" ${e.ready ? '' : 'disabled'}>GGUF 파일 만들기${gb ? ` (약 ${(gb * 0.53).toFixed(1)}GB)` : ''}</button>
+      <p class="small" style="margin:0">몇 분~수십 분 걸리고, 그동안 잠깐 ${gb ? `${(gb * 1.6).toFixed(0)}GB` : '모델 크기의 1.6배'} 정도 저장 공간을 써요.</p>`;
   }
   const stale = g.checkpoint && m.preferred && g.checkpoint !== m.preferred;
   return `<div class="row" style="gap:6px"><span class="pill ok">만들어 둠</span><span class="small">${esc(g.checkpoint || '')} · ${fmtMB(g.size_mb)}</span></div>
@@ -369,6 +370,74 @@ function llmSetDs(d) {
   const L = S.llm;
   L.data = L.data.map((x) => (x.id === d.id ? { ...x, ...d } : x));
 }
+
+// ------------------------------------------------------------------ models the user adds (모델 다운로드 page)
+function llmAddBox() {
+  const B = S.llmAdd, hub = B.source === 'hub', r = B.res;
+  let res = '';
+  if (r && !r.ok) {
+    res = `<div class="note warnnote" role="alert"><span style="display:flex;flex-direction:column;gap:4px"><b>${esc(r.repo || r.path || r.name)}은(는) 추가할 수 없어요</b>
+      ${r.problems.map((x) => `<span>${esc(x)}</span>`).join('')}</span></div>`;
+  } else if (r) {
+    const fit = r.fits_gpu === false ? ' · <b style="color:var(--bad)">이 PC 그래픽카드로는 빠듯해요</b>' : r.fits_gpu ? ' · 이 PC에서 돼요' : '';
+    res = `<div class="panel" style="display:flex;flex-direction:column;gap:8px"><b>학습할 수 있는 모델이에요</b>
+      <span class="small">${esc(r.arch)} 구조 · 약 ${r.params_b.toFixed(1)}B · 파일 ${r.gb}GB · 학습에 그래픽카드 메모리 약 ${r.vram_gb}GB${fit}</span>
+      <span class="small">라이선스 · ${esc(r.license)}${r.commercial === false ? ' (돈을 받는 일에는 쓸 수 없을 수 있어요)' : ''}</span>
+      <span class="small">${hub ? `확인한 지금의 버전(${esc(r.revision.slice(0, 8))})으로 고정해서, 추가한 뒤 ‘준비하기’를 누르면 약 ${r.gb}GB를 받아요.` : '폴더는 복사하지 않고 그 자리에서 써요. 폴더를 옮기거나 지우면 다시 추가해야 해요.'}</span>
+      <label class="small">목록에 보일 이름<input class="field" style="height:38px" data-input="llmAddName" value="${esc(B.name)}" maxlength="60" data-enter="llmAddGo"></label>
+      <div class="row"><button class="btn primary sm" data-act="llmAddGo" ${B.busy ? 'disabled' : ''}>목록에 추가</button><button class="btn ghost sm" data-act="llmAddClear">취소</button></div></div>`;
+  }
+  return `<div class="addbase" id="llm-add"><div><h3 style="margin:0 0 4px">목록에 없는 모델 추가하기</h3>
+      <p class="small" style="margin:0">Hugging Face의 대화용 모델이나 이미 받아 둔 모델 폴더를 넣으면, 이 PC에서 학습할 수 있는지 먼저 확인해요. 지금은 Llama, Mistral, Qwen2·Qwen3, Gemma 1·2·3, EXAONE 4.0 계열의 원본(safetensors) 모델을 쓸 수 있어요. Ollama용 GGUF 파일은 학습 재료가 될 수 없어요.</p></div>
+    <div class="chips" role="radiogroup" aria-label="어디에서 가져올까요">${[['hub', 'Hugging Face 주소'], ['folder', '내 PC의 폴더']].map(([k, l]) => `<button class="chip ${B.source === k ? 'on' : ''}" role="radio" aria-checked="${B.source === k}" data-act="llmAddSource" data-arg="${k}">${l}</button>`).join('')}</div>
+    <div class="row" style="gap:8px"><input class="field" style="flex:1;height:40px" data-input="llmAddWhere" data-enter="llmAddCheck" value="${esc(B.where)}"
+        aria-label="${hub ? 'Hugging Face 모델 주소' : '모델 폴더 경로'}" placeholder="${hub ? '예: Qwen/Qwen2.5-7B-Instruct 또는 huggingface.co 주소' : '예: D:\\models\\Qwen2.5-7B-Instruct (탐색기 주소창의 경로)'}">
+      <button class="btn sm" data-act="llmAddCheck" ${B.busy ? 'disabled' : ''}>${B.busy ? '확인하는 중…' : '확인하기'}</button></div>
+    ${res}</div>`;
+}
+
+function llmBaseRemove(e) {
+  if (S.confirm && S.confirm.id === e.id && S.confirm.what === 'llmbase') {
+    return `<div class="note warnnote"><span>${e.custom.source === 'hub' ? '목록에서 빼고 받아 둔 모델 파일도 지워요. 되돌릴 수 없어요.' : '목록에서만 빼요. PC의 폴더는 그대로 둬요.'}</span>
+      <span class="row"><button class="btn sm danger" data-act="llmBaseRemove" data-arg="${e.id}">빼기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  return `<div class="row"><span style="flex:1"></span><button class="btn ghost sm" style="color:var(--bad)" data-act="llmBaseAsk" data-arg="${e.id}">목록에서 빼기</button></div>`;
+}
+
+Object.assign(A, {
+  llmAddSource: (k) => { Object.assign(S.llmAdd, { source: k, where: '', res: null }); render(); },
+  llmAddClear: () => { Object.assign(S.llmAdd, { where: '', res: null, name: '' }); render(); },
+  llmAddCheck: async () => {
+    const B = S.llmAdd;
+    if (!B.where.trim()) return toast(B.source === 'hub' ? 'Hugging Face 모델 이름이나 주소를 넣어 주세요.' : '모델 폴더 경로를 넣어 주세요.');
+    B.busy = true; B.res = null; render();
+    try { B.res = await api('/api/llm/bases/check', { body: { source: B.source, where: B.where } }); B.name = B.res.name || ''; }
+    catch (e) { fail(e); }
+    finally { B.busy = false; render(); }
+  },
+  llmAddGo: async () => {
+    const B = S.llmAdd;
+    B.busy = true; render();
+    try {
+      const e = await api('/api/llm/bases', { body: { source: B.source, where: B.where, name: B.name } });
+      Object.assign(B, { where: '', res: null, name: '' });
+      S.engines = await api('/api/engines'); await refreshModelFiles();
+      S.llm.model = e.id;
+      toast(e.ready ? `‘${e.name}’을(를) 추가했어요. LLM 탭에서 고를 수 있어요.` : `‘${e.name}’을(를) 추가했어요. ‘준비하기’를 누르면 쓸 수 있게 해 둬요.`);
+    } catch (e) { fail(e); }
+    finally { B.busy = false; render(); }
+  },
+  llmBaseAsk: (id) => { S.confirm = { id, what: 'llmbase' }; render(); },
+  llmBaseRemove: async (id) => {
+    try {
+      const r = await api(`/api/llm/bases/${id}`, { method: 'DELETE' });
+      S.confirm = null;
+      if (S.llm.model === id) S.llm.model = 'qwen3_4b';
+      S.engines = await api('/api/engines'); await refreshModelFiles();
+      toast(r.freed_mb >= 1 ? `목록에서 뺐어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '목록에서 뺐어요.'); render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+});
 
 Object.assign(A, {
   llmStep: (n) => { S.llm.step = Number(n); if (S.llm.step === 2) llmLoadSamples(); render(); },

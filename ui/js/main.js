@@ -55,6 +55,8 @@ document.addEventListener('input', (ev) => {
   else if (k === 'llmName') S.llm.name = t.value;
   else if (k === 'llmSystem') S.llm.system = t.value;
   else if (k === 'llmMsg') S.llm.msg = t.value;
+  else if (k === 'llmAddWhere') S.llmAdd.where = t.value;
+  else if (k === 'llmAddName') S.llmAdd.name = t.value;
   else if (k === 'opt') setOpt(t.dataset.arg, t.value, false);
 });
 document.addEventListener('change', async (ev) => {

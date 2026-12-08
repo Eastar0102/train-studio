@@ -13,10 +13,10 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Str
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import advice, audio, config, llm_data, setup, stt, weights
+from . import advice, audio, config, llm_bases, llm_data, setup, stt, weights
 from . import envs
 from . import model_files as engine_files   # (model_files() below lists a trained model's weights)
-from .engines import ENGINES, missing_packages
+from .engines import ENGINES, load_custom_llms, missing_packages
 from .jobs import manager
 from .store import inside, new_id, read_json, safe_name, write_json
 
@@ -1192,6 +1192,62 @@ def v1_tts_get(model: str, text: str, speed: float = 1.0, checkpoint: Optional[s
     return v1_speak(V1Speak(model=model, text=text, speed=speed, checkpoint=checkpoint))
 
 
+# ------------------------------------------------------------------ LLM: base models the user adds
+class BaseReq(BaseModel):
+    source: str          # folder | hub
+    where: str           # the folder's path, or the repository ("Org/Name" or its address)
+    name: str = ""
+
+
+def _inspect_base(req):
+    try:
+        if req.source == "folder":
+            return llm_bases.inspect_folder(req.where)
+        if req.source == "hub":
+            return llm_bases.inspect_repo(req.where)
+    except ValueError as e:
+        err(400, str(e))
+    err(400, "폴더나 Hugging Face 중 하나를 골라 주세요.")
+
+
+@app.post("/api/llm/bases/check")
+def check_llm_base(req: BaseReq):
+    """Look at a model before adding it: can it be trained here, how big is it, what does it need."""
+    r = _inspect_base(req)
+    g = gpu_info()
+    return {**r, "fits_gpu": None if not g else g["total_gb"] + 0.5 >= r["vram_gb"]}
+
+
+@app.post("/api/llm/bases")
+def add_llm_base(req: BaseReq):
+    """Add a checked model to the LLM list. A repository is downloaded with the model's ‘준비하기’ later."""
+    r = _inspect_base(req)
+    try:
+        e = llm_bases.add(r, req.name)
+    except ValueError as ex:
+        err(400, str(ex))
+    load_custom_llms()
+    g = gpu_info()
+    return ENGINES[e["id"]].info(config.load_settings(), g and g["total_gb"])
+
+
+@app.delete("/api/llm/bases/{eid}")
+def remove_llm_base(eid: str):
+    """Take an added model off the list. Downloaded files go too; a folder on the PC is left as it is."""
+    e = llm_bases.find(eid)
+    if not e:
+        err(404, "직접 추가한 모델이 아니에요.")
+    used = [m["name"] for m in all_models() if m.get("engine") == eid]
+    if used:
+        err(409, f"이 모델로 만든 결과가 있어요 ({', '.join(used[:3])}{' 외' if len(used) > 3 else ''}). 내 모델에서 먼저 지워 주세요.")
+    if any(j["meta"].get("engine") == eid and j["status"] in ("queued", "running", "paused") for j in manager.list()):
+        err(409, "이 모델로 하는 작업이 아직 진행 중이에요. 끝나거나 멈춘 뒤에 빼 주세요.")
+    freed = engine_files.remove(eid) if e["source"] == "hub" else 0
+    llm_bases.remove(eid)
+    load_custom_llms()
+    return {"ok": True, "freed_mb": freed}
+
+
 # ------------------------------------------------------------------ LLM: chat, GGUF export, Ollama
 def _llm(mid):
     m = read_json(model_dir(mid) / "model.json")
@@ -1271,7 +1327,7 @@ def export_gguf(mid: str):
     st = eng.status(None)
     if not st["ready"]:
         err(400, st["note"])
-    base_gb = engine_files.CATALOG[eng.files]["gb"]
+    base_gb = eng.base_gb()
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < base_gb * 1.6 + 1:   # the merged copy for a moment, then the 8-bit file (about half)
         err(400, f"저장 공간이 부족해요. {base_gb * 1.6:.0f}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")

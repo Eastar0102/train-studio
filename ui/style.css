@@ -389,3 +389,7 @@ table.kv.sttex th { width: auto; }
 .llmex td.mine { background: var(--accent-soft); }
 .llmex td { white-space: pre-wrap; vertical-align: top; min-width: 160px; }
 @media (max-width: 760px) { .answers.two { grid-template-columns: 1fr; } .bubble { max-width: 92%; } }
+
+/* adding a model that is not on the list (모델 다운로드 › 대화 모델) */
+.addbase { border: 1px dashed var(--line2); border-radius: var(--r-panel); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.addbase .path, .mcard .path { word-break: break-all; }

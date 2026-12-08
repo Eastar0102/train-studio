@@ -91,7 +91,7 @@ function mfileBody(f, live) {
   }
   if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfget') {
     return `<div class="note warnnote"><span><b>${esc(f.repo)}</b>에서 약 <b>${f.gb}GB</b>를 <b class="path">${esc(f.folder)}</b>에 받아요. ${esc(f.about)}
-      라이선스는 <b>${esc(f.license)}</b>예요.${f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}
+      라이선스는 <b>${esc(f.license)}</b>예요.${f.commercial === false ? ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.' : f.commercial == null ? ' 돈을 받는 일에 써도 되는지는 모델 카드에서 확인해 주세요.' : ''}
       ${live ? '' : '지금은 받아 두기만 하고, 학습과 말하기는 다음 업데이트에서 연결해요.'}</span>
       <span class="row"><button class="btn primary sm" data-act="mfGet" data-arg="${f.id}">받기 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
   }
@@ -169,7 +169,7 @@ function prepConfirm(e, pr) {
   const lines = [];
   if (e.id === 'gpt_sovits') lines.push(`공식 통합 패키지 <b>${esc(S.setup.package.name)}</b>(${S.setup.package.gb}GB)를 <b class="path">${esc(S.setup.default_dest)}</b>에 받아서 풀어요. 풀고 나면 20GB 정도를 차지해요.`);
   if (e.id === 'whisper') lines.push('받아쓰기 모델을 학습하는 도구(transformers, peft)를 앱의 파이썬에 설치해요. 몇백 MB예요.');
-  if (pr.f && pr.f.state !== 'ready') lines.push(`<b>모델 파일</b> · ${esc(pr.f.repo)}에서 약 ${pr.f.gb}GB. ${esc(pr.f.about)} 라이선스는 <b>${esc(pr.f.license)}</b>예요.${pr.f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}`);
+  if (pr.f && pr.f.state !== 'ready') lines.push(`<b>모델 파일</b> · ${esc(pr.f.repo)}에서 약 ${pr.f.gb}GB. ${esc(pr.f.about)} 라이선스는 <b>${esc(pr.f.license)}</b>예요.${pr.f.commercial === false ? ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.' : pr.f.commercial == null ? ' 돈을 받는 일에 써도 되는지는 모델 카드에서 확인해 주세요.' : ''}`);
   if (pr.v && pr.v.state !== 'ready') lines.push(`<b>실행 도구</b> · 이 모델만 쓰는 파이썬 환경에 약 ${pr.v.gb}GB를 설치해요 (${pr.v.packages.map(esc).join(', ')}${pr.v.sources.length ? ` · 공식 코드 ${pr.v.sources.map((x) => esc(x.name)).join(', ')}` : ''}). 앱이나 다른 모델은 건드리지 않아요.`);
   return `<div class="note warnnote"><span style="display:flex;flex-direction:column;gap:6px">${lines.map((l) => `<span>${l}</span>`).join('')}
       <span class="small">차례대로 받아요. 멈추거나 앱을 닫아도 받은 부분은 남아서 다음에 이어서 해요. 인터넷 속도에 따라 10~30분쯤 걸려요.</span></span>
@@ -212,14 +212,15 @@ function modelCard(e) {
     <span class="small">${esc(e.desc)}</span>
     <span class="tags">${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
     ${e.license ? `<span class="small">라이선스 · ${esc(e.license)}</span>` : ''}
-    ${prepBody(e, 'library')}${manage}</div>`;
+    ${e.custom ? `<span class="small">${e.custom.source === 'folder' ? `폴더 · <span class="path">${esc(e.custom.path)}</span>` : `<a href="${esc(e.custom.url)}" target="_blank" rel="noopener">${esc(e.custom.repo)}</a>`}</span>` : ''}
+    ${prepBody(e, 'library')}${manage}${e.custom ? llmBaseRemove(e) : ''}</div>`;
 }
 
 function libraryPage() {
   const groups = Object.entries(KIND).map(([kind, [title, about]]) => {
     const list = S.engines.filter((e) => !e.planned && (e.kind || 'tts') === kind);
     return list.length ? `<section class="card"><div><h2>${title}</h2><p class="sub" style="margin:0">${about}</p></div>
-      <div class="mgrid">${list.map(modelCard).join('')}</div></section>` : '';
+      <div class="mgrid">${list.map(modelCard).join('')}</div>${kind === 'llm' ? llmAddBox() : ''}</section>` : '';
   }).join('');
   const used = (S.mfiles || []).reduce((a, f) => a + (f.size_mb || 0), 0);
   return `<div><h1>모델 다운로드</h1><p class="lead">쓰고 싶은 모델의 ‘준비하기’를 누르면 필요한 파일과 도구를 받아서 바로 쓸 수 있게 해 둬요.${used ? ` 받아 둔 모델 파일은 ${fmtMB(used)}예요.` : ''}</p></div>

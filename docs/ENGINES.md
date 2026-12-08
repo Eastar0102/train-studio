@@ -15,7 +15,7 @@
 연결된 예시
 - **XTTS v2**: 빠른 복제 + 학습 (`XTTS`, `server/workers/xtts_*.py`). 학습까지 붙이는 예시예요.
 - **CosyVoice 2**, **F5-TTS**: 빠른 복제만 (`CosyVoice2`, `F5TTS`, `server/workers/cosyvoice_serve.py`, `f5_serve.py`). 말하기만 붙이는 가장 짧은 예시예요.
-- **LLM (Qwen3, Gemma 3)**: 다섯 모델이 실행 환경 하나(`llm`)를 함께 쓰고 모델 파일만 따로 받아요 (`LLM`, `server/workers/llm_*.py`). 대화는 같은 줄 규칙에 `{"id", "delta"}` 줄을 먼저 여러 번 보내고 마지막에 `{"id", "ok", "text"}`를 보내는 방식으로 흘려보내요.
+- **LLM (Qwen3, Gemma 3)**: 다섯 모델이 실행 환경 하나(`llm`)를 함께 쓰고 모델 파일만 따로 받아요 (`LLM`, `server/workers/llm_*.py`). 대화는 같은 줄 규칙에 `{"id", "delta"}` 줄을 먼저 여러 번 보내고 마지막에 `{"id", "ok", "text"}`를 보내는 방식으로 흘려보내요. 사용자가 Hugging Face 주소나 PC의 폴더로 추가한 LLM(`server/llm_bases.py`)도 같은 `LLM` 클래스를 써요. 주소로 추가한 모델은 확인할 때의 커밋으로 고정해서 `model_files`에 들어가고, 폴더는 복사하지 않고 그 자리에서 읽어요.
 
 ## 사용자에게 보이는 것: 버튼 하나
 

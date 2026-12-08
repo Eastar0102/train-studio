@@ -11,6 +11,11 @@ from pathlib import Path
 from . import config
 from .store import read_json
 
+# what an LLM download takes: the config, the full-precision weights, the tokenizer and the chat template
+LLM_INCLUDE = ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"]
+LLM_EXCLUDE = ["*/*"]        # models the user adds: only the top folder (not onnx/, original/ and the like)
+CUSTOM_LLM = config.HOME / "engines" / "custom_llm.json"   # models added by the user (server/llm_bases.py)
+
 CATALOG = {
     "f5_tts": {
         "name": "F5-TTS v1 Base", "repo": "SWivid/F5-TTS", "revision": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
@@ -36,19 +41,19 @@ CATALOG = {
     # LLMs: the full-precision weights, so a trained model can also be merged and exported for Ollama
     "qwen3_1_7b": {
         "name": "Qwen3 1.7B", "repo": "Qwen/Qwen3-1.7B", "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
-        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "include": LLM_INCLUDE, "exclude": [],
         "gb": 3.8, "license": "Apache-2.0", "commercial": True,
         "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
     },
     "qwen3_4b": {
         "name": "Qwen3 4B", "repo": "Qwen/Qwen3-4B", "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
-        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "include": LLM_INCLUDE, "exclude": [],
         "gb": 7.51, "license": "Apache-2.0", "commercial": True,
         "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
     },
     "qwen3_8b": {
         "name": "Qwen3 8B", "repo": "Qwen/Qwen3-8B", "revision": "b968826d9c46dd6066d109eabc6255188de91218",
-        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "include": LLM_INCLUDE, "exclude": [],
         "gb": 15.27, "license": "Apache-2.0", "commercial": True,
         "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
     },
@@ -56,17 +61,31 @@ CATALOG = {
     # the same weights without that step. The Gemma terms still apply and are shown before downloading.
     "gemma3_4b": {
         "name": "Gemma 3 4B", "repo": "unsloth/gemma-3-4b-it", "revision": "bf46152c47f5dd20b896357cb51abc4c03b8ee8c",
-        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "include": LLM_INCLUDE, "exclude": [],
         "gb": 8.05, "license": "Gemma 이용 약관 (ai.google.dev/gemma/terms)", "commercial": True,
         "about": "Google Gemma 3의 공식 가중치를 그대로 옮긴 unsloth 저장소에서 받아요. 받으면 Gemma 이용 약관과 금지된 사용 정책을 따르기로 하는 거예요.",
     },
     "gemma3_12b": {
         "name": "Gemma 3 12B", "repo": "unsloth/gemma-3-12b-it", "revision": "9478e665381f42974aa06177b019352fb6291876",
-        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "include": LLM_INCLUDE, "exclude": [],
         "gb": 22.74, "license": "Gemma 이용 약관 (ai.google.dev/gemma/terms)", "commercial": True,
         "about": "Google Gemma 3의 공식 가중치를 그대로 옮긴 unsloth 저장소에서 받아요. 받으면 Gemma 이용 약관과 금지된 사용 정책을 따르기로 하는 거예요.",
     },
 }
+
+
+def load_custom():
+    """Repositories the user added in the LLM tab download like the models above (the download worker
+    runs in its own process, so it reads them here too)."""
+    for e in read_json(CUSTOM_LLM, []) or []:
+        if e.get("source") == "hub":
+            CATALOG[e["id"]] = {
+                "name": e["name"], "repo": e["repo"], "revision": e["revision"], "include": LLM_INCLUDE,
+                "exclude": LLM_EXCLUDE, "gb": e["gb"], "license": e["license"], "commercial": e.get("commercial"),
+                "about": "직접 추가한 모델이에요. 확인할 때의 버전으로 고정해서 받아요.", "custom": True}
+
+
+load_custom()
 
 
 def parts(eid):
