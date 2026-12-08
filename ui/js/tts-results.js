@@ -278,10 +278,25 @@ function step4() {
         <button class="btn" style="justify-content:flex-start" data-act="reveal">${I.folder}만든 음성 폴더 열기</button>
         ${m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn" style="justify-content:flex-start" data-act="exportModel" data-arg="${m.id}">${I.folder}모델 파일 내보내기</button>
         <p class="small">지금 쓰는 결과의 가중치와 참고 음성을 zip 하나로 묶어요. GPT-SoVITS 웹 UI나 API에 바로 넣을 수 있고, 사용법이 함께 들어가요.</p>` : ''}
-        <p class="small">다른 프로그램에서 바로 부르는 연결(로컬 서버)은 다음 업데이트에서 들어가요.</p></section>
+        ${m.status === 'ready' ? apiBox(m) : ''}</section>
     </aside></div>
   ${repBlock}
   <div class="actions"><button class="btn" data-act="step" data-arg="1">새로 만들기</button></div>`;
+}
+
+// how to call this voice from another program (the local API, /v1/tts)
+function apiBox(m) {
+  const base = location.origin;
+  const url = `${base}/v1/tts?model=${m.id}&text=안녕하세요`;   // browsers encode it; easier to read and edit like this
+  const py = `import requests
+wav = requests.post("${base}/v1/tts", json={"model": "${m.id}", "text": "안녕하세요"}).content
+open("out.wav", "wb").write(wav)`;
+  S.apiSnippets = { url, py };
+  return `<details class="apibox" ${S.showApi ? 'open' : ''}><summary>다른 프로그램에서 부르기</summary>
+    <p class="small">학습 스튜디오가 켜져 있는 동안 이 PC의 다른 프로그램이나 스크립트에서 이 목소리로 말하게 할 수 있어요. 다른 웹사이트에서는 부를 수 없어요.</p>
+    <div class="snip"><div class="row"><b>주소창에서 바로 듣기</b><button class="btn ghost sm" data-act="copySnippet" data-arg="url">복사</button></div><code>${esc(url)}</code></div>
+    <div class="snip"><div class="row"><b>Python</b><button class="btn ghost sm" data-act="copySnippet" data-arg="py">복사</button></div><pre>${esc(py)}</pre></div>
+    <p class="small">모델 이름이나 id(<code>${esc(m.id)}</code>)로 불러요. <code>speed</code>(0.5~2), <code>checkpoint</code>(중간 결과 이름)도 줄 수 있어요. 쓸 수 있는 모델 목록: <code>${esc(base)}/v1/models</code></p></details>`;
 }
 
 function ttsPage() {

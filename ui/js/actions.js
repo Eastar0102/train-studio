@@ -57,6 +57,11 @@ const A = {
   },
   playEval: (arg) => { const [mid, file] = arg.split('|'); play(`/api/models/${mid}/eval/${file}`, 'ev:' + arg); },
   toggleDs: (id) => { S.picked.has(id) ? S.picked.delete(id) : S.picked.add(id); render(); },
+  copySnippet: async (k) => {
+    const text = (S.apiSnippets || {})[k] || '';
+    try { await navigator.clipboard.writeText(text); toast('복사했어요.'); }
+    catch (e) { toast('복사하지 못했어요. 글자를 직접 선택해서 복사해 주세요.'); }
+  },
   toggleClean: (k) => { S.clean[k] = !S.clean[k]; render(); },
   askReprep: (id) => { S.confirm = { id, what: 'reprep' }; S.clean.vocals = true; render(); },
   doReprep: async (id) => {

@@ -35,6 +35,7 @@ An easy desktop app for training your own voice and language models. [English be
 - **더 학습할지 추천:** 학습이 끝나면 중간 결과마다 학습에 안 쓴 문장을 읽혀서 발음 정확도(받아쓰기)와 목소리 닮은 정도를 재요. 그걸로 "이전 결과가 더 나아요 / 더 학습해 보세요 / 여기서 멈춰도 돼요" 중 하나를 추천해요.
 - **이어서 학습 · 고르기 · 내보내기:** 마음에 드는 중간 결과를 기본 목소리로 정하거나, 끝난 모델에서 이어서 학습하거나, GPT-SoVITS 웹 UI에서 바로 쓸 수 있는 zip으로 내보내요.
 - **공간 관리:** 모델마다 쓰는 용량을 보여주고, 쓰지 않는 중간 결과를 정리하거나 모델을 지울 수 있어요.
+- **다른 프로그램에서 쓰기:** 앱이 켜져 있는 동안 이 PC의 스크립트나 프로그램이 학습한 목소리로 말하게 할 수 있어요(아래 '로컬 API').
 
 ## 지원 현황
 
@@ -79,6 +80,21 @@ python run.py --browser  # 웹 브라우저로 열기
 
 학습 결과와 중간 파일은 모두 학습 스튜디오의 `data/models/<모델>` 안에 저장돼요. GPT-SoVITS 폴더의 파일이나 설정(`tts_infer.yaml` 등)은 건드리지 않아요.
 
+### 로컬 API
+
+학습 스튜디오가 켜져 있는 동안 같은 PC에서 부를 수 있어요. 주소는 보통 `http://127.0.0.1:8765`이고, '써보기' 화면의 '다른 프로그램에서 부르기'에 그대로 복사할 수 있는 예시가 있어요.
+
+```python
+import requests
+wav = requests.post("http://127.0.0.1:8765/v1/tts",
+                    json={"model": "내 목소리", "text": "안녕하세요", "speed": 1.0}).content
+open("out.wav", "wb").write(wav)
+```
+
+- `GET /v1/models`: 쓸 수 있는 모델(이름, id, 지금 쓰는 중간 결과)
+- `POST /v1/tts` (또는 `GET /v1/tts?model=...&text=...`): `model`(이름이나 id), `text`, `speed`(0.5~2), `checkpoint`(선택) → wav
+- 이 PC 안에서만 열려 있고, 다른 웹사이트에서는 부를 수 없어요.
+
 ## 라이선스 안내
 
 - 학습 스튜디오의 코드는 [Apache License 2.0](LICENSE)으로 공개해요.
@@ -111,6 +127,7 @@ python run.py --browser  # 웹 브라우저로 열기
 - **Background jobs** with progress, ETA, pause/resume/cancel and listenable checkpoints.
 - **Live metrics and a report:** loss/accuracy charts while training; afterwards a report with the settings used, how each metric moved, and time per stage.
 - **Checkpoint advice:** every checkpoint reads sentences it never saw; Whisper scores clarity and a speaker model scores likeness. Combined with the training curves this yields one recommendation: use an earlier checkpoint, train more, or stop.
+- **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready voices. Local only, like the rest of the API.
 - **Continue, choose, export, tidy:** set any checkpoint as the default voice, continue training a finished model into a new one, export a GPT-SoVITS-ready zip, and free disk space.
 
 ### Status

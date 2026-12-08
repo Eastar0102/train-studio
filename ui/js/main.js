@@ -106,6 +106,8 @@ document.addEventListener('mousemove', (ev) => {
   S.hover = { id, i };
   el.innerHTML = chartSvg(id);
 });
+// <details> boxes would close on every redraw: remember which are open
+document.addEventListener('toggle', (ev) => { if (ev.target.classList && ev.target.classList.contains('apibox')) S.showApi = ev.target.open; }, true);
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 

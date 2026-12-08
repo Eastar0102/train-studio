@@ -926,4 +926,59 @@ def job_action(job_id: str, action: str):
     return fn(job_id) or err(404, "작업을 찾을 수 없어요")
 
 
+# ------------------------------------------------------------------ local API for other programs
+# Speak with a trained voice from a script or another app on this PC while the studio is open.
+# Same local-only rules as the rest of the API (see local_only): web pages on other sites cannot call it.
+def api_model(key):
+    ms = all_models()
+    m = next((x for x in ms if x["id"] == key), None)
+    if not m:
+        same = [x for x in ms if x["name"] == key]
+        if len(same) > 1:
+            err(409, f"‘{key}’라는 이름의 모델이 {len(same)}개예요. id로 불러 주세요: "
+                     + ", ".join(x["id"] for x in same))
+        m = same[0] if same else None
+    if not m:
+        err(404, f"‘{key}’ 모델을 찾지 못했어요. GET /v1/models 로 이름과 id를 확인해 주세요.")
+    if m.get("status") != "ready":
+        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없어요 (지금 상태: {m.get('status')}).")
+    return m
+
+
+@app.get("/v1/models")
+def v1_models():
+    out = []
+    for m in sorted(all_models(), key=lambda x: -x.get("created", 0)):
+        if m.get("status") != "ready":
+            continue
+        names = [c["name"] for c in m.get("checkpoints") or []]
+        out.append({"id": m["id"], "name": m["name"], "engine": m["engine"], "source": m.get("source"),
+                    "checkpoint": m.get("preferred") or (names[-1] if names else None), "checkpoints": names})
+    return out
+
+
+class V1Speak(BaseModel):
+    model: str                         # model id or name
+    text: str
+    speed: float = 1.0
+    checkpoint: Optional[str] = None   # default: the one chosen in the app (or the last)
+
+
+def v1_speak(req):
+    m = api_model(req.model)
+    r = speak(m["id"], SpeakReq(text=req.text, speed=req.speed, checkpoint=req.checkpoint))
+    return FileResponse(config.OUTPUTS / m["id"] / r["file"], media_type="audio/wav", filename=r["file"])
+
+
+@app.post("/v1/tts")
+def v1_tts(req: V1Speak):
+    return v1_speak(req)
+
+
+@app.get("/v1/tts")
+def v1_tts_get(model: str, text: str, speed: float = 1.0, checkpoint: Optional[str] = None):
+    """The same as POST, for trying it from a browser's address bar."""
+    return v1_speak(V1Speak(model=model, text=text, speed=speed, checkpoint=checkpoint))
+
+
 app.mount("/", StaticFiles(directory=str(config.ROOT / "ui"), html=True), name="ui")
