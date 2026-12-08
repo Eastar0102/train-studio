@@ -40,6 +40,7 @@ class Engine:
             "can_train": self.can_train and st["ready"], "can_clone": self.can_clone and st["ready"],
             "ready": st["ready"], "note": st["note"], "license": self.license_note,
             "has_base": self.has_base, "train_time": self.train_time, "stages": self.stages,
+            "planned": isinstance(self, Planned),
         }
 
     def before_train(self):

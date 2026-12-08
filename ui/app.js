@@ -402,7 +402,7 @@ function sidebar() {
 }
 
 function stepper() {
-  const L = [['모델 · 데이터', '무엇으로 학습할지 고르기'], ['확인 · 정리', '자르고 받아쓰기'], ['학습', '목소리 익히기'], ['써보기', '듣고 내보내기']];
+  const L = [['고르기', '모델과 녹음 데이터'], ['다듬기', '문장 자르고 받아쓰기'], ['학습', '내 목소리 익히기'], ['써보기', '듣고 내보내기']];
   return `<div class="steps" role="tablist" aria-label="학습 단계">${L.map(([l, d], i) => {
     const n = i + 1, on = S.step === n, done = n < S.step;
     return `<button class="step ${on ? 'on' : ''} ${done ? 'done' : ''}" role="tab" aria-selected="${on}" data-act="step" data-arg="${n}">
@@ -431,7 +431,8 @@ function step1Block() {
 }
 
 function step1() {
-  const cards = S.engines.map((e) => {
+  const soon = S.engines.filter((e) => e.planned);
+  const cards = S.engines.filter((e) => !e.planned).map((e) => {
     const [cls, txt] = engineFit(e);
     const on = S.model === e.id;
     return `<button class="pick ${on ? 'on' : ''}" role="radio" aria-checked="${on}" data-act="pickModel" data-arg="${e.id}">
@@ -517,7 +518,8 @@ function step1() {
 
   return `<div class="row"><div class="col-main">
     <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
-      <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}</section>
+      <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
+      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => `<div><b>${esc(e.name)}</b><span class="small">${esc(e.desc)}</span></div>`).join('')}</div></details>` : ''}</section>
     <section class="card"><div class="head-row"><div><h2>어떤 데이터로 학습할까요?</h2><p class="sub">전에 올린 데이터를 다시 쓸 수 있어요. 여러 개를 함께 골라도 돼요.</p></div>
       <button class="btn" data-act="toggleUpload" aria-expanded="${S.showUpload}">${I.plus}새 데이터 올리기</button></div>
       ${upload}<div style="display:flex;flex-direction:column;gap:8px">${dsRows}</div></section>
@@ -527,12 +529,12 @@ function step1() {
       <div><div class="small">모델</div><b style="font-size:16px">${S.model === CUSTOM ? '내 가중치' + (cm && cm.arch ? ` (${esc(engineById(cm.arch)?.name)})` : '') : esc(e ? e.name : '-')}</b></div>
       <div style="display:flex;flex-direction:column;gap:6px"><span class="small">데이터 ${sel.length}개</span>
         <div class="big-num"><b>${fmtLen(total)}</b><span class="small">/ 이 모델 권장 ${fmtLen(rec)} 이상</span></div>
-        <div class="bar mid"><i style="width:${Math.min(100, Math.round((total / rec) * 100))}%;background:${enough ? 'var(--ok)' : '#D97706'}"></i></div></div>
+        <div class="bar mid ${enough ? 'full' : 'low'}"><i style="width:${Math.min(100, Math.round((total / rec) * 100))}%"></i></div></div>
       <p class="sub" style="margin:0">${!sel.length ? (direct ? '데이터 없이 바로 써볼 수 있어요.' : '학습할 데이터를 골라 주세요.') : enough ? '충분해요. 고품질 학습을 할 수 있어요.' : `조금 부족해요. ${fmtLen(rec - total)} 정도 더 있으면 좋아요. 빠른 복제는 지금도 가능해요.`}</p></section>
     <section class="card tight"><h2>자동 점검</h2><div class="checks">${checks.map(([ok, t]) => `<div class="check">${ok ? I.check : I.warn}<span>${esc(t)}</span></div>`).join('')}</div></section>
   </aside></div>
   <div class="actions"><div class="right">${block ? `<span class="hint-warn">${esc(block)}</span>` : ''}
-    <button class="btn primary" data-act="next1" ${block ? 'disabled' : ''}>${direct && !S.picked.size ? '바로 써보기 →' : '이걸로 정리 시작하기 →'}</button></div></div>`;
+    <button class="btn primary" data-act="next1" ${block ? 'disabled' : ''}>${direct && !S.picked.size ? '바로 써보기' : '이걸로 정리 시작하기'}</button></div></div>`;
 }
 
 function step2() {
@@ -585,8 +587,8 @@ function step2() {
       <div class="small">학습에 쓸 문장 <b style="color:var(--ink)">${inc.length}</b>개 · ${fmtLen(inc.reduce((a, c) => a + c.dur, 0))}</div></section>`;
   }
   const canNext = !pending.length && ready.length;
-  return `${prepCard}${clipCard}<div class="actions"><button class="btn" data-act="step" data-arg="1">← 이전</button>
-    <div class="right">${canNext ? '' : '<span class="hint-warn">모든 데이터를 정리해야 다음으로 갈 수 있어요</span>'}<button class="btn primary" data-act="step" data-arg="3" ${canNext ? '' : 'disabled'}>학습 준비하기 →</button></div></div>`;
+  return `${prepCard}${clipCard}<div class="actions"><button class="btn" data-act="step" data-arg="1">이전 단계</button>
+    <div class="right">${canNext ? '' : '<span class="hint-warn">모든 데이터를 정리해야 다음으로 갈 수 있어요</span>'}<button class="btn primary" data-act="step" data-arg="3" ${canNext ? '' : 'disabled'}>학습 준비하기</button></div></div>`;
 }
 
 function contNote() {
@@ -623,7 +625,7 @@ function step3() {
     <div><button class="btn ghost" style="padding:0" data-act="toggleAdv" aria-expanded="${S.adv}">${S.adv ? '▾' : '▸'} 고급 설정 (몰라도 괜찮아요)</button>
       ${S.adv ? `<div class="form" style="margin-top:8px"><label>학습 반복 횟수<input class="field" type="number" min="1" max="100" value="${S.epochs}" data-input="epochs"></label></div>` : ''}</div>
   </section>
-  <div class="actions"><button class="btn" data-act="step" data-arg="2">← 이전</button>
+  <div class="actions"><button class="btn" data-act="step" data-arg="2">이전 단계</button>
     <div class="right"><button class="btn primary" data-act="start" ${S.mode ? '' : 'disabled'}>${S.mode === 'clone' ? '바로 만들기' : '학습 시작'}</button></div></div>`;
 }
 
@@ -787,7 +789,7 @@ function adviceView(m) {
   if (ad.kind === 'earlier' && ad.best) actions.push(pref === ad.best ? `<span class="pill ok">‘${esc(ad.best)}’ 결과로 말하는 중</span>` : `<button class="btn primary" data-act="prefer" data-arg="${m.id}|${esc(ad.best)}">‘${esc(ad.best)}’ 결과를 기본으로 쓰기</button>`);
   if (ad.kind === 'more') actions.push(`<button class="btn primary" data-act="cont" data-arg="${m.id}|${ad.suggest_epochs || 4}">이어서 ${ad.suggest_epochs || 4}회 더 학습하기</button>`);
   const onTry = S.view === 'tts' && S.step === 4 && S.active === m.id;
-  if (!onTry && (ad.kind === 'done' || (ad.kind === 'earlier' && pref === ad.best))) actions.push(`<button class="btn" data-act="toTry" data-arg="${m.id}">써보기 →</button>`);
+  if (!onTry && (ad.kind === 'done' || (ad.kind === 'earlier' && pref === ad.best))) actions.push(`<button class="btn" data-act="toTry" data-arg="${m.id}">써보기</button>`);
   if (ad.kind !== 'more') actions.push(`<button class="btn ghost" data-act="cont" data-arg="${m.id}|${Math.max(2, Math.round(((m.report || {}).settings || {}).epochs_sovits / 2 || 4))}">그래도 더 학습하기</button>`);
   actions.push(`<button class="btn ghost" data-act="reEval" data-arg="${m.id}">다시 점검</button>`);
   const rows = (ev.rows || []).map((r) => {
@@ -806,7 +808,7 @@ function adviceView(m) {
   }).join('');
   return `<section class="card advice ${esc(ad.kind || '')}">
     <div style="display:flex;gap:12px;align-items:flex-start"><span class="advice-icon" aria-hidden="true">${icon}</span>
-      <div style="display:flex;flex-direction:column;gap:6px"><span class="small">추천</span><h2 style="margin:0">${esc(ad.title || '')}</h2>
+      <div style="display:flex;flex-direction:column;gap:6px"><h2 style="margin:0">${esc(ad.title || '')}</h2>
         ${(ad.detail || []).map((x) => `<div>${esc(x)}</div>`).join('')}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${actions.join('')}</div>
     <details ${S.showEvalTable ? 'open' : ''}><summary class="small" data-act="toggleEvalTable" style="cursor:pointer">중간 결과별 점검 점수 보기</summary>
@@ -837,10 +839,10 @@ function trainProgress() {
   return `<div class="row"><section class="card col-main" style="padding:24px">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>${title}</h2><span class="small">${done || failed || canceled ? '' : esc(j.stage) + ' · ' + fmtEta(j.eta_sec)}</span></div>
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
-      <div class="bar big" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%;background:${done ? 'var(--ok)' : 'var(--accent)'}"></i></div>
+      <div class="bar big ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%"></i></div>
       <div style="display:flex;flex-direction:column;gap:10px">${stages}</div>
       ${!done && !failed && !canceled ? liveTiles(j) : ''}
-      ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났어요. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기 →</button></div>` : ''}
+      ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났어요. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기</button></div>` : ''}
       ${failed ? `<div class="banner bad"><span style="flex:1">${esc(j.error || '알 수 없는 문제')}</span><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${canceled ? `<div><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${!done && !failed && !canceled ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -880,7 +882,7 @@ function step4() {
   const src = { train: '학습한 모델', clone: '빠른 복제', imported: '불러온 모델' }[m.source] || m.source;
   const repBlock = m.report ? `<div><button class="btn ghost sm" style="padding:0" data-act="toggleReport" aria-expanded="${S.showReport}">${S.showReport ? '▾' : '▸'} 학습 결과 보기 (설정 · 지표)</button></div>${S.showReport ? reportView(m.report, 'm-') : ''}` : '';
   return `${adviceView(m)}<div class="row"><section class="card col-main">
-      <div><div class="small">${esc(src)} · ${esc(engineById(m.engine)?.name || m.engine)}</div><h2>${esc(m.name)}</h2></div>
+      <div><h2>${esc(m.name)}</h2><div class="small">${esc(engineById(m.engine)?.name || m.engine)}으로 만든 ${esc(src)}</div></div>
       ${isDemo ? `<div class="note"><span style="color:var(--accent)">${I.info}</span><span>데모 엔진은 진짜 목소리 대신 흐름 확인용 소리를 만들어요. 체크포인트가 뒤로 갈수록 소리가 깨끗해져요.</span></div>` : ''}
       <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)">읽을 문장
         <textarea class="field" id="speak-text" rows="3" maxlength="500" data-input="text" data-enter="generate">${esc(S.text)}</textarea>
@@ -901,12 +903,12 @@ function step4() {
         <p class="small">다른 프로그램에서 바로 부르는 연결(로컬 서버)은 다음 업데이트에서 들어가요.</p></section>
     </aside></div>
   ${repBlock}
-  <div class="actions"><button class="btn" data-act="step" data-arg="1">← 새로 만들기</button></div>`;
+  <div class="actions"><button class="btn" data-act="step" data-arg="1">새로 만들기</button></div>`;
 }
 
 function ttsPage() {
   const body = [step1, step2, step3, step4][S.step - 1]();
-  return `<div><div class="crumb">TTS 음성 합성</div><h1>내 목소리 TTS 만들기</h1>
+  return `<div class="pagehead"><h1>내 목소리 TTS 만들기</h1>
     <p class="lead">녹음 파일만 있으면 돼요. 4단계를 따라가면 내 목소리로 말하는 모델이 만들어져요.</p></div>
     ${stepper()}${body}`;
 }
