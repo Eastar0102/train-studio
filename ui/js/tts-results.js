@@ -168,7 +168,7 @@ function adviceView(m) {
       <div class="small">${esc(ej ? ej.stage : '기다리는 중')} · ${pct}%</div></section>`;
   }
   const ev = m.evaluation;
-  if (!ev) return m.checkpoints && m.checkpoints.length ? `<section class="card"><h2>추천 받기</h2><div class="small">중간 결과를 점검해서 더 학습할지, 이전 결과가 나은지 알려 드려요.</div><div><button class="btn primary" data-act="reEval" data-arg="${m.id}">점검하고 추천 받기</button></div></section>` : '';
+  if (!ev) return m.checkpoints && m.checkpoints.length ? `<section class="card"><h2>어디서 멈출지</h2><div class="small">중간 결과를 점검해서 더 학습할지, 이전 결과가 나은지 알려 드려요.</div><div><button class="btn primary" data-act="reEval" data-arg="${m.id}">점검하고 추천 받기</button></div></section>` : '';
   if (ev.error) return `<section class="card"><h2>추천을 만들지 못했어요</h2><div class="small">${esc(ev.error)}</div><div><button class="btn" data-act="reEval" data-arg="${m.id}">다시 점검하기</button></div></section>`;
   const ad = ev.advice || {};
   const pref = m.preferred || null;
@@ -224,7 +224,7 @@ function trainProgress() {
       <span style="flex:1">${name === '최종' ? '최종 결과' : esc(name) + ' 지점'}</span>
       <span class="small">${S.playing === key + ':loading' ? '만드는 중…' : S.playing === key ? '재생 중' : '들을 수 있음'}</span></div>`;
   }).join('') || `<div class="empty small">${done || failed || canceled ? '저장된 중간 결과가 없어요' : '첫 중간 결과가 저장되면 여기에 나타나요'}</div>`;
-  return `<div class="row"><section class="card col-main" style="padding:24px">
+  return `<div class="row"><section class="card col-main">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>${title}</h2><span class="small">${done || failed || canceled ? '' : esc(j.stage) + ' · ' + fmtEta(j.eta_sec)}</span></div>
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
       <div class="bar big ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%"></i></div>
@@ -240,9 +240,9 @@ function trainProgress() {
       <div><button class="btn ghost sm" style="padding:0" data-act="toggleLog">${S.showLog ? '▾' : '▸'} 자세한 기록 보기</button>
         ${S.showLog ? `<div class="log" style="margin-top:8px">${esc(j.log_tail.join('\n')) || '아직 기록이 없어요'}</div>` : ''}</div>
     </section>
-    <aside class="card tight col-side"><h2>중간 결과 들어보기</h2>
+    <aside class="card tight col-side"><h2>중간 결과</h2>
       <p class="sub" style="margin:0">학습 중간에 저장된 목소리를 미리 들어볼 수 있어요. 충분히 좋으면 일찍 멈춰도 돼요.</p>${cks}</aside></div>
-    ${finished ? adviceView(S.models.find((x) => x.id === j.meta.model_id)) + reportView(rep, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>실시간 지표</h2><span class="small">1초마다 새로 그려요 · 그래프 위에 마우스를 올리면 값이 보여요</span></div>
+    ${finished ? adviceView(S.models.find((x) => x.id === j.meta.model_id)) + reportView(rep, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 그래프</h2><span class="small">1초마다 새로 그려요 · 그래프 위에 마우스를 올리면 값이 보여요</span></div>
       ${metricGrid('l-', j.metrics || {}) || '<div class="empty small">데이터 분석이 끝나고 학습이 시작되면 그래프가 여기에 그려져요.</div>'}</section>`}`;
 }
 
@@ -250,7 +250,7 @@ function step4() {
   const m = S.models.find((x) => x.id === S.active);
   if (!m) {
     const ready = S.models.filter((x) => x.status === 'ready' && x.source !== 'imported' && kindOf(x) === 'tts');
-    return `<section class="card"><h2>어떤 모델을 써볼까요?</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc(engineById(x.engine)?.name || x.engine)}</span></span><button class="btn sm" data-act="toTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
+    return `<section class="card"><h2>써볼 모델</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc(engineById(x.engine)?.name || x.engine)}</span></span><button class="btn sm" data-act="toTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
   }
   const speeds = [[0.8, '느리게'], [1.0, '보통'], [1.2, '빠르게']].map(([v, l]) =>
     `<button class="chip ${S.speed === v ? 'on' : ''}" aria-pressed="${S.speed === v}" data-act="speed" data-arg="${v}">${l}</button>`).join('');
@@ -311,7 +311,7 @@ open("out.wav", "wb").write(wav)`;
 
 function ttsPage() {
   const body = [step1, step2, step3, step4][S.step - 1]();
-  return `<div class="pagehead"><h1>내 목소리 TTS 만들기</h1>
-    <p class="lead">녹음 파일만 있으면 돼요. 4단계를 따라가면 내 목소리로 말하는 모델이 만들어져요.</p></div>
+  return `<div class="pagehead"><h1>목소리 모델 (TTS)</h1>
+    <p class="lead">녹음 파일로 그 목소리로 말하는 모델을 만들어요.</p></div>
     ${stepper()}${body}`;
 }

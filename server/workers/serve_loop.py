@@ -24,7 +24,7 @@ def files(env, need):
     d = Path(os.environ.get(env) or "")
     miss = [n for n in need if not (d / n).exists()]
     if miss:
-        reply(id=0, ok=False, error="모델 파일이 없어요: " + ", ".join(miss) + ". 모델 다운로드에서 다시 받아 주세요.")
+        reply(id=0, ok=False, error="모델 파일이 없어요: " + ", ".join(miss) + ". 모델 받기에서 다시 받아 주세요.")
         sys.exit(1)
     return d
 

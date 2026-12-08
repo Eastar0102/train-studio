@@ -104,9 +104,9 @@ client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="studio")
 print(client.audio.transcriptions.create(model="내 받아쓰기", file=open("meeting.m4a", "rb")).text)
 ```
 
-### 모델 다운로드
+### 모델 받기
 
-왼쪽 메뉴의 **모델 다운로드**에서 모델마다 ‘준비하기’를 누르면 그 모델에 필요한 공식 파일과 전용 실행 도구를 차례로 받아요. 끝나면 TTS나 STT 탭에서 그 모델을 고르기만 하면 돼요.
+왼쪽 메뉴의 **모델 받기**에서 모델마다 ‘준비하기’를 누르면 그 모델에 필요한 공식 파일과 전용 실행 도구를 차례로 받아요. 끝나면 TTS나 STT 탭에서 그 모델을 고르기만 하면 돼요.
 
 새 모델을 연결하는 규칙(모델 파일 · 전용 실행 환경 · 학습 작업자 · 말하기)은 [`docs/ENGINES.md`](docs/ENGINES.md)에 있어요.
 

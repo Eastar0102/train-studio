@@ -86,7 +86,7 @@ def main(adapter_dir, out_dir, name):
 
     conv = Path(os.environ.get("LLAMA_CPP") or "") / "convert_hf_to_gguf.py"
     if not conv.exists():
-        fail("GGUF 변환 도구가 없어요. 모델 다운로드에서 LLM 실행 도구를 다시 설치해 주세요.")
+        fail("GGUF 변환 도구가 없어요. 모델 받기에서 LLM 실행 도구를 다시 설치해 주세요.")
     gguf = out_dir / f"{name}.gguf"
     part = out_dir / f"{name}.gguf.part"
     emit(type="progress", pct=50, stage="GGUF로 바꾸는 중")

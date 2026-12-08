@@ -73,7 +73,8 @@ const S = {
   cont: null, evalJobs: {}, confirm: null,   // cont: model id we continue training from
   clean: { vocals: false, dereverb: false },   // recording cleanup before preparing (needs GPT-SoVITS)
   setup: null, setupFound: null, setupAsk: false, setupPath: '',   // first-run checks (/api/setup)
-  opts: loadOpts(),                          // engine id -> {setting key: value} changed under 고급 설정
+  opts: {},                                  // engine id -> {setting key: value} changed under 고급 설정 (kept in settings.json)
+  jobs: [],                                  // everything queued or running, for the list under the menu
   // STT tab: its own steps, data choice and training, sharing datasets and clips with TTS
   stt: { step: 1, picked: new Set(), name: '', epochs: 5, job: null, install: null, active: null,
     hot: '', busy: false, tries: [], showReport: false, filter: 'all' },
@@ -83,8 +84,24 @@ const S = {
     name: '', system: '', epochs: null, job: null, active: null, ck: null, chat: [], msg: '', busy: false,
     compare: false, temp: 0.7, showReport: false, gguf: {}, ollamaBusy: false },
 };
-function loadOpts() { try { return JSON.parse(localStorage.getItem('trainOpts') || '{}') || {}; } catch (e) { return {}; } }
-const saveOpts = () => { try { localStorage.setItem('trainOpts', JSON.stringify(S.opts)); } catch (e) { /* private mode */ } };
+// what the window remembers between launches: the server keeps it, the window's own storage does not last
+let prefsT;
+function savePrefs() {
+  clearTimeout(prefsT);
+  prefsT = setTimeout(() => api('/api/settings/ui', { method: 'PUT', body: {
+    view: S.view, tts_model: S.model === CUSTOM ? null : S.model, llm_model: S.llm.model, opts: S.opts } }).catch(() => {}), 400);
+}
+function applyPrefs(ui) {
+  ui = ui || {};
+  let old = null;   // 고급 설정 saved by earlier versions in the window's storage
+  try { old = JSON.parse(localStorage.getItem('trainOpts') || 'null'); } catch (e) { /* none */ }
+  S.opts = ui.opts || old || {};
+  const has = (id) => id && S.engines.some((e) => e.id === id);
+  if (['home', 'llm', 'stt', 'tts', 'library', 'models', 'settings'].includes(ui.view)) S.view = ui.view;
+  if (has(ui.tts_model)) S.model = ui.tts_model;
+  if (has(ui.llm_model)) S.llm.model = ui.llm_model;
+}
+const saveOpts = savePrefs;
 const engOpts = (id) => (S.opts[id] = S.opts[id] || {});
 const player = new Audio();
 player.onended = () => { S.playing = null; render(); };

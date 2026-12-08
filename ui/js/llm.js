@@ -2,7 +2,7 @@
 /* 학습 스튜디오 UI · LLM tab: teach a chat model the user's way of talking and answering, then talk to it,
    compare it with the model before training, and take it to Ollama / LM Studio or other programs. */
 
-const LLM_STEPS = [['고르기', '모델과 대화 데이터'], ['다듬기', '배울 대화 확인'], ['학습', '말투와 답변 익히기'], ['써보기', '대화하고 내보내기']];
+const LLM_STEPS = ['모델·데이터', '대화 확인', '학습', '써보기'];
 const llmEngines = () => S.engines.filter((e) => e.kind === 'llm');
 const llmModels = () => S.models.filter((m) => kindOf(m) === 'llm');
 const llmPicked = () => (S.llm.data || []).filter((d) => S.llm.picked.has(d.id));
@@ -12,8 +12,8 @@ const KIND_LABEL = { chat: '카카오톡 대화', table: '질문·답변 표', j
 function llmPage() {
   const L = S.llm;
   const body = [llmStep1, llmStep2, llmStep3, llmStep4][L.step - 1]();
-  return `<div class="pagehead"><h1>내 말투로 대답하는 LLM 만들기</h1>
-    <p class="lead">카카오톡 대화, 자주 받는 질문과 답변, 회사 문서를 넣으면 그 말투와 답하는 방식, 문서 내용을 대화 모델에 가르쳐요.</p></div>
+  return `<div class="pagehead"><h1>대화 모델 (LLM)</h1>
+    <p class="lead">카카오톡 대화, 질문·답변 표, 문서로 대화 모델의 말투와 답을 학습해요.</p></div>
     ${stepper(LLM_STEPS, L.step, 'llmStep')}${body}`;
 }
 
@@ -32,9 +32,8 @@ function llmStep1() {
     const [cls, txt] = engineFit(x);
     const on = L.model === x.id;
     return `<button class="pick ${on ? 'on' : ''}" role="radio" aria-checked="${on}" data-act="llmPick" data-arg="${x.id}">
-      <span class="title"><span class="radio"></span>${esc(x.name)}${x.tags.includes('추천') ? '<span class="badge">추천</span>' : ''}</span>
+      <span class="title"><span class="radio"></span>${esc(x.name)}</span>
       <span class="desc">${esc(x.desc)}</span>
-      <span class="tags">${x.tags.filter((t) => t !== '추천').map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
       <span class="fit ${cls}">${esc(txt)}</span></button>`;
   }).join('');
   const sel = llmPicked();
@@ -51,23 +50,23 @@ function llmStep1() {
   checks.push([true, '전화번호·이메일 같은 개인 번호는 자동으로 가려요 (다음 단계에서 끌 수 있어요)']);
   const block = llmBlock();
   return `<div class="row"><div class="col-main">
-    <section class="card"><div><h2>어떤 모델에 가르칠까요?</h2><p class="sub">클수록 똑똑하지만 학습이 오래 걸려요. 처음이라면 추천 모델로 시작하세요.</p></div>
+    <section class="card"><div><h2>기본 모델</h2><p class="sub">클수록 답이 낫지만 학습이 오래 걸려요.</p></div>
       <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}</div>
-      <p class="small" style="margin:0">다른 모델을 쓰고 싶다면 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 다운로드</button>에서 Hugging Face 주소나 PC의 모델 폴더로 추가할 수 있어요.</p>
-      ${e && !e.ready ? `<div class="panel"><h3>${esc(e.name)}을(를) 쓰려면 먼저 준비해야 해요</h3>
-        <p class="small" style="margin:0">한 번만 하면 돼요. LLM 실행 도구는 모든 LLM이 같이 쓰니, 두 번째 모델부터는 모델 파일만 받아요.</p>${prepBody(e, 'step')}</div>` : ''}</section>
+      <p class="small" style="margin:0">목록에 없는 모델은 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 받기</button>에서 Hugging Face 주소나 PC 폴더로 추가해요.</p>
+      ${e && !e.ready ? `<div class="panel"><h3>${esc(e.name)} 준비</h3>
+        <p class="small" style="margin:0">처음 한 번만 받아요. 실행 도구는 모든 대화 모델이 같이 써요.</p>${prepBody(e, 'step')}</div>` : ''}</section>
     ${llmDataCard()}
   </div>
   <aside class="col-side">
-    <section class="card tight"><h2>선택 요약</h2>
+    <section class="card tight"><h2>고른 것</h2>
       <div><div class="small">모델</div><b style="font-size:16px">${esc(e ? e.name : '-')}</b></div>
       <div style="display:flex;flex-direction:column;gap:6px"><span class="small">데이터 ${sel.length}개</span>
         <div class="big-num"><b>대화 ${used}개</b><span class="small">/ 권장 ${LLM_REC}개 이상</span></div>
         <div class="bar mid ${used >= LLM_REC ? 'full' : 'low'}"><i style="width:${Math.min(100, Math.round((used / LLM_REC) * 100))}%"></i></div></div></section>
-    <section class="card tight"><h2>자동 점검</h2><div class="checks">${checks.map(([ok, t]) => `<div class="check">${ok ? I.check : I.warn}<span>${esc(t)}</span></div>`).join('')}</div></section>
+    <section class="card tight"><h2>확인할 것</h2><div class="checks">${checks.map(([ok, t]) => `<div class="check">${ok ? I.check : I.warn}<span>${esc(t)}</span></div>`).join('')}</div></section>
   </aside></div>
   <div class="actions"><div class="right">${block ? `<span class="hint-warn">${esc(block)}</span>` : ''}
-    <button class="btn primary" data-act="llmStep" data-arg="2" ${block ? 'disabled' : ''}>배울 대화 확인하러 가기</button></div></div>`;
+    <button class="btn primary" data-act="llmStep" data-arg="2" ${block ? 'disabled' : ''}>다음: 대화 확인</button></div></div>`;
 }
 
 function llmDrop(target) {
@@ -93,8 +92,8 @@ function llmDataCard() {
       ${(d.need_me || []).length ? '<span class="pill warn">누가 나인지 골라야 해요</span>' : `<span class="pill ${d.used ? 'ok' : ''}">대화 ${d.used}개</span>`}
       <button class="btn ghost sm" style="color:var(--bad)" data-act="llmDsAsk" data-arg="${d.id}" aria-label="${esc(d.name)} 지우기">지우기</button></label>`;
   }).join('');
-  return `<section class="card"><div><h2>어떤 대화로 가르칠까요?</h2><p class="sub">여러 개를 함께 골라도 돼요. 넣은 파일은 이 PC 안에만 있어요.</p></div>
-    ${rows ? `<div style="display:flex;flex-direction:column;gap:8px">${rows}</div>` : ''}
+  return `<section class="card"><div><h2>학습 데이터</h2><p class="sub">여러 개를 함께 골라도 돼요. 파일은 이 PC 밖으로 나가지 않아요.</p></div>
+    ${rows ? `<div style="display:flex;flex-direction:column;border-top:1px solid var(--line)">${rows}</div>` : ''}
     ${llmDrop('llm')}
     <details class="apibox"><summary>어떤 파일을 넣을 수 있나요?</summary>
       <p class="small"><b>카카오톡 대화</b>: 대화방 오른쪽 위 메뉴(≡) → 설정(톱니바퀴) → 대화 내용 내보내기 → 텍스트만 보내기. PC·안드로이드·아이폰에서 저장한 파일 모두 돼요. 내가 보낸 메시지가 ‘배울 답’이 되고, 그 앞의 대화가 ‘질문’이 돼요.</p>
@@ -226,7 +225,7 @@ function llmProgress() {
     const v = vals[base != null ? i + 1 : i];
     return `<div class="listrow"><span style="flex:1">${esc(ck.name)}</span><span class="small" style="font-variant-numeric:tabular-nums">시험 대화 오차 ${v ? fmtNum(v[1]) : '-'}</span></div>`;
   }).join('') || `<div class="empty small">${finished ? '저장된 중간 결과가 없어요' : '한 번 다 보고 나면 여기에 적어요'}</div>`;
-  return `<div class="row"><section class="card col-main" style="padding:24px">
+  return `<div class="row"><section class="card col-main">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>${title}</h2><span class="small">${finished ? '' : esc(j.stage) + ' · ' + fmtEta(j.eta_sec)}</span></div>
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
       <div class="bar big ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%"></i></div>
@@ -244,7 +243,7 @@ function llmProgress() {
     </section>
     <aside class="card tight col-side"><h2>회차별 실력</h2>
       <p class="sub" style="margin:0">학습에 쓰지 않은 대화의 답을 얼마나 틀리게 예상하는지 재요. 낮을수록 좋아요.${base != null ? ` 학습 전에는 <b>${fmtNum(base)}</b>였어요.` : ''}</p>${cks}</aside></div>
-    ${finished && m ? llmResult(m) + reportView(m.report, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>실시간 지표</h2><span class="small">1초마다 새로 그려요</span></div>
+    ${finished && m ? llmResult(m) + reportView(m.report, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 그래프</h2><span class="small">1초마다 새로 그려요</span></div>
       ${metricGrid('l-', j.metrics || {}) || '<div class="empty small">학습이 시작되면 그래프가 여기에 그려져요.</div>'}</section>`}`;
 }
 
@@ -261,7 +260,7 @@ function llmResult(m) {
     const q = x.q.filter((y) => y.role === 'user').slice(-1)[0];
     return `<tr><td>${esc(q ? q.content : '')}</td><td>${esc(x.base)}</td><td class="mine">${esc(x.after)}</td><td>${esc(x.want)}</td></tr>`;
   }).join('');
-  return `<section class="card"><h2>얼마나 달라졌나요</h2>
+  return `<section class="card"><h2>학습 전후 비교</h2>
     <div class="tiles"><div class="tile"><span>학습 전 시험 대화 오차</span><b>${fmtNum(r.base_val)}</b></div>
       <div class="tile"><span>학습 후 (${esc(r.best)})</span><b>${fmtNum(bv)}</b></div>
       <div class="tile"><span>한 줄 평가</span><b style="font-size:15px">${verdict}</b></div></div>
@@ -276,7 +275,7 @@ function llmStep4() {
   const m = S.models.find((x) => x.id === L.active && kindOf(x) === 'llm');
   if (!m) {
     const ready = llmModels().filter((x) => x.status === 'ready');
-    return `<section class="card"><h2>어떤 모델과 대화할까요?</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc((engineById(x.engine) || {}).name || x.engine)} · 대화 ${x.clip_count}개로 학습</span></span><button class="btn sm" data-act="llmTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 대화 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
+    return `<section class="card"><h2>대화할 모델</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc((engineById(x.engine) || {}).name || x.engine)} · 대화 ${x.clip_count}개로 학습</span></span><button class="btn sm" data-act="llmTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 대화 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
   }
   const cks = m.checkpoints || [];
   const cur = L.ck || m.preferred || (cks.slice(-1)[0] || {}).name;
@@ -417,7 +416,7 @@ function llmSetDs(d) {
   L.data = L.data.map((x) => (x.id === d.id ? { ...x, ...d } : x));
 }
 
-// ------------------------------------------------------------------ models the user adds (모델 다운로드 page)
+// ------------------------------------------------------------------ models the user adds (모델 받기 page)
 function llmAddBox() {
   const B = S.llmAdd, hub = B.source === 'hub', r = B.res;
   let res = '';
@@ -487,7 +486,7 @@ Object.assign(A, {
 
 Object.assign(A, {
   llmStep: (n) => { S.llm.step = Number(n); if (S.llm.step === 2) llmLoadSamples(); render(); },
-  llmPick: (id) => { S.llm.model = id; render(); },
+  llmPick: (id) => { S.llm.model = id; savePrefs(); render(); },
   llmDsAsk: (id) => { S.confirm = { id, what: 'llmds' }; render(); },
   llmDsDelete: async (id) => {
     try { await api(`/api/llm/data/${id}`, { method: 'DELETE' }); S.llm.picked.delete(id); S.confirm = null; await refreshLlmData(); toast('지웠어요.'); render(); }

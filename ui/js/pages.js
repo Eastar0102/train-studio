@@ -44,8 +44,8 @@ function modelsPage() {
       <span class="small">${src} · ${esc(engineById(m.engine)?.name || m.engine || '종류 모름')} · ${new Date(m.created * 1000).toLocaleString('ko-KR')}${m.size_mb ? ' · ' + fmtMB(m.size_mb) : ''}${m.continued_from ? ` · ‘${esc(m.continued_from.name)}’에서 이어서` : ''}</span></span>
       ${tail}</div>`;
   }).join('');
-  return `<div><h1>내 모델</h1><p class="lead">만들거나 불러온 모델이 모두 여기 있어요.${total ? ` 모두 합쳐 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p></div>
-    <section class="card">${rows || '<div class="empty">아직 모델이 없어요.</div>'}</section>`;
+  return `<div><h1>내 모델</h1><p class="lead">만들거나 불러온 모델${total ? ` · ${fmtMB(total)}` : ''}</p></div>
+    <section class="card">${rows || '<div class="empty">아직 만든 모델이 없어요.</div>'}</section>`;
 }
 
 // ------------------------------------------------------------------ first-run setup
@@ -56,10 +56,10 @@ function setupCard(where) {
   const todo = st.checks.some((c) => c.state === 'todo');
   if (where === 'home' && !todo && !st.job) return '';
   const rows = st.checks.map((c) => `<div class="chk"><span class="pill ${LAMP[c.state]}">${esc(c.title)}</span><span class="small">${esc(c.detail)}</span></div>`).join('');
-  return `<section class="card setup"><h2>${todo ? '시작하기 전에 모델을 하나 준비해 주세요' : '이 PC 준비 상태'}</h2>
+  return `<section class="card setup"><h2>${todo ? '먼저 모델을 하나 준비하세요' : '이 PC 상태'}</h2>
     <div class="checks lamps">${rows}</div>
-    <div class="row"><span class="small">${st.job ? 'GPT-SoVITS를 준비하는 중이에요.' : '모델 다운로드에서 쓰고 싶은 모델의 ‘준비하기’를 누르면 돼요. 처음이라면 GPT-SoVITS를 추천해요.'}</span><span style="flex:1"></span>
-      <button class="btn primary sm" data-act="view" data-arg="library">모델 다운로드로 가기</button></div></section>`;
+    <div class="row"><span class="small">${st.job ? 'GPT-SoVITS를 준비하는 중이에요.' : '모델 받기에서 쓸 모델의 ‘준비하기’를 누르세요.'}</span><span style="flex:1"></span>
+      <button class="btn primary sm" data-act="view" data-arg="library">모델 받기로 가기</button></div></section>`;
 }
 function gsvLinkBox() {
   const found = S.setupFound;
@@ -137,8 +137,8 @@ function envBody(v) {
 }
 
 
-// ------------------------------------------------------------------ 모델 다운로드: one card and one button per model
-const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'],
+// ------------------------------------------------------------------ 모델 받기: one card and one button per model
+const KIND = { tts: ['목소리 (TTS)', '글을 소리 내어 읽는 모델'], stt: ['받아쓰기 (STT)', '말을 글자로 옮기는 모델'],
   llm: ['대화 모델 (LLM)', '내 말투나 업무 답변을 가르치는 대화 모델이에요. 실행 도구는 모든 LLM이 같이 써서, 두 번째 모델부터는 모델 파일만 받아요.'] };
 const USE_IN = { stt: 'STT에서 쓰기', llm: 'LLM에서 쓰기', tts: 'TTS에서 쓰기' };
 const live = (j) => !!j && ['queued', 'running', 'paused'].includes(j.status);
@@ -210,8 +210,7 @@ function modelCard(e) {
   return `<div class="mcard ${pr.state}" id="eng-${e.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b style="font-size:16px">${esc(e.name)}</b>
       <span style="flex:1"></span><span class="pill ${pill[0]}">${pill[1]}</span></div>
     <span class="small">${esc(e.desc)}</span>
-    <span class="tags">${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
-    ${e.license ? `<span class="small">라이선스 · ${esc(e.license)}</span>` : ''}
+        ${e.license ? `<span class="small">라이선스 · ${esc(e.license)}</span>` : ''}
     ${e.custom ? `<span class="small">${e.custom.source === 'folder' ? `폴더 · <span class="path">${esc(e.custom.path)}</span>` : `<a href="${esc(e.custom.url)}" target="_blank" rel="noopener">${esc(e.custom.repo)}</a>`}</span>` : ''}
     ${prepBody(e, 'library')}${manage}${e.custom ? llmBaseRemove(e) : ''}</div>`;
 }
@@ -223,20 +222,20 @@ function libraryPage() {
       <div class="mgrid">${list.map(modelCard).join('')}</div>${kind === 'llm' ? llmAddBox() : ''}</section>` : '';
   }).join('');
   const used = (S.mfiles || []).reduce((a, f) => a + (f.size_mb || 0), 0);
-  return `<div><h1>모델 다운로드</h1><p class="lead">쓰고 싶은 모델의 ‘준비하기’를 누르면 필요한 파일과 도구를 받아서 바로 쓸 수 있게 해 둬요.${used ? ` 받아 둔 모델 파일은 ${fmtMB(used)}예요.` : ''}</p></div>
+  return `<div><h1>모델 받기</h1><p class="lead">‘준비하기’를 누르면 모델 파일과 실행 도구를 받아요.${used ? ` 지금 받아 둔 파일: ${fmtMB(used)}` : ''}</p></div>
     ${groups}`;
 }
 
 function settingsPage() {
   const s = S.settings || { engines: { gpt_sovits: {} } };
   const g = s.engines.gpt_sovits || {};
-  return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요. 모델을 받거나 지우는 건 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 다운로드</button>에서 해요.</p></div>
+  return `<div><h1>설정</h1><p class="lead">모델을 받거나 지우는 건 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 받기</button>에서 해요.</p></div>
     <section class="card"><h2>언어와 받아쓰기</h2>
-      <p class="sub" style="margin:0">녹음을 받아쓰고 모델이 말할 때 쓰는 언어예요. 받아쓰기 모델은 STT 탭에서 학습한 모델로 바꿀 수도 있어요.</p>
+      <p class="sub" style="margin:0">녹음을 받아쓰고 모델이 말할 때 쓰는 언어예요. 받아쓰기 모델은 STT에서 학습한 모델로 바꿀 수 있어요.</p>
       <div class="form"><label>언어<select class="field" style="height:40px" id="set-lang">${[['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']].map(([v, t]) => `<option value="${v}" ${s.language === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
         <label>받아쓰기 모델<input class="field" style="height:40px" id="set-whisper" value="${esc(s.whisper_model)}"></label></div></section>
     <section class="card" id="set-gsv"><h2>GPT-SoVITS 폴더 <span class="small">(고급)</span></h2>
-      <p class="sub" style="margin:0">모델 다운로드에서 준비했거나 ‘이미 설치했어요’로 연결하면 저절로 채워져요. 직접 바꿀 때만 고치세요.</p>
+      <p class="sub" style="margin:0">모델 받기에서 준비하거나 연결하면 저절로 채워져요.</p>
       <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\\GPT-SoVITS"></label>
         <label>파이썬 경로 (비워 두면 자동)<input class="field" style="height:40px" id="set-sovits-py" value="${esc(g.python)}" placeholder="자동"></label></div></section>
     <div class="actions"><div class="right"><button class="btn primary" data-act="saveSettings">저장</button></div></div>`;
@@ -247,8 +246,10 @@ function soonPage(title, what) {
     <section class="card"><div class="empty">이 탭은 TTS 흐름을 다듬은 뒤 같은 4단계 방식으로 만들 예정이에요.</div></section>`;
 }
 function homePage() {
-  const card = (v, icon, t, d) => `<button class="pick" data-act="view" data-arg="${v}" style="min-height:140px"><span class="title" style="color:var(--accent)">${icon}<span style="color:var(--ink)">${t}</span></span><span class="desc">${d}</span></button>`;
-  return `<div><h1>무엇을 만들고 싶으세요?</h1><p class="lead">만들고 싶은 모델을 고르면 단계별로 안내해 드려요.</p></div>
+  const mine = (k) => S.models.filter((m) => kindOf(m) === k && m.status === 'ready').length;
+  const card = (v, icon, t, d) => `<button class="pick" data-act="view" data-arg="${v}"><span class="title"><span style="color:var(--accent);display:flex">${icon}</span>${t}</span><span class="desc">${d}</span>
+    <span class="small">${mine(v) ? `내 모델 ${mine(v)}개` : ''}</span></button>`;
+  return `<div><h1>학습 스튜디오</h1><p class="lead">만들 모델을 고르세요. 모든 학습은 이 PC 안에서 해요.</p></div>
     ${setupCard('home')}
-    <div class="grid-cards">${card('llm', I.chat, 'LLM · 대화 모델', '카카오톡 대화나 질문·답변으로 내 말투와 업무 답변을 배운 대화 모델')}${card('stt', I.mic, 'STT · 음성 인식', '내 목소리나 전문 용어를 잘 알아듣는 받아쓰기')}${card('tts', I.speaker, 'TTS · 음성 합성', '내 목소리로 말하는 모델')}</div>`;
+    <section class="card"><h2>만들기</h2><div class="grid-cards">${card('llm', I.chat, '대화 (LLM)', '카카오톡 대화, 질문·답변, 문서로 말투와 답을 학습')}${card('stt', I.mic, '받아쓰기 (STT)', '내 목소리와 전문 용어를 더 잘 알아듣게')}${card('tts', I.speaker, '목소리 (TTS)', '녹음한 목소리로 글을 읽는 모델')}</div></section>`;
 }

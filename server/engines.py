@@ -118,7 +118,7 @@ def one_on_gpu(keep):
 # ---------------------------------------------------------------- demo
 class DemoEngine(Engine):
     id, name = "demo", "데모 엔진"
-    desc = "실제 음성을 만들지는 않아요. 데이터 정리부터 학습, 체크포인트, 써보기까지 흐름을 확인하는 용도예요."
+    desc = "소리를 만들지 않는 연습용. 정리부터 써보기까지 흐름만 확인해요."
     tags = ["설치 필요 없음", "흐름 확인용"]
     rec_min, vram_gb = 1, 0
     can_train = can_clone = has_base = can_resume = True
@@ -164,7 +164,7 @@ class DemoEngine(Engine):
 # ---------------------------------------------------------------- GPT-SoVITS
 class GPTSoVITS(Engine):
     id, name = "gpt_sovits", "GPT-SoVITS"
-    desc = "적은 데이터로도 목소리를 잘 따라 해요. 처음이라면 이 모델이 무난해요."
+    desc = "녹음이 적어도 목소리를 잘 따라 해요. 한국어 학습 가능."
     tags = ["한국어", "빠른 복제 가능", "적은 데이터"]
     rec_min, vram_gb = 10, 8
     can_clone = can_train = has_base = can_resume = True
@@ -223,7 +223,7 @@ class GPTSoVITS(Engine):
     def status(self, settings):
         root = self._root(settings)
         if not root:
-            return {"ready": False, "note": "모델 다운로드에서 준비하거나, 이미 설치한 폴더를 연결해 주세요"}
+            return {"ready": False, "note": "모델 받기에서 준비하거나, 이미 설치한 폴더를 연결해 주세요"}
         if not (root / "api_v2.py").exists():
             return {"ready": False, "note": "지정한 폴더에서 api_v2.py를 찾지 못했어요"}
         missing = [p for p in self.BASE.values() if not (root / p).exists()]
@@ -386,7 +386,7 @@ def missing_packages():
 
 class Whisper(Engine):
     id, kind, name = "whisper", "stt", "Whisper"
-    desc = "OpenAI의 받아쓰기 모델(large-v3-turbo)에 내 목소리, 말버릇, 자주 쓰는 단어를 더 가르쳐요."
+    desc = "OpenAI Whisper large-v3-turbo에 내 목소리와 자주 쓰는 단어를 더 학습해요."
     tags = ["한국어", "LoRA", "데이터 정리에도 써요"]
     rec_min, vram_gb = 10, 6
     can_train = can_resume = True
@@ -542,7 +542,7 @@ class ServedEngine(Engine):
 
 class XTTS(ServedEngine):
     id, name = "xtts", "XTTS v2"
-    desc = "참고 문장 몇 초로 바로 따라 하고, 내 녹음으로 학습하면 더 닮아져요. 상업적으로 쓰는 건 제한돼요."
+    desc = "몇 초짜리 참고 문장으로 바로 따라 하고, 학습하면 더 닮아요. 상업 이용 제한."
     tags = ["한국어", "빠른 복제", "학습 가능", "비상업"]
     files = env = "xtts"
     serve_module, files_env = "server.workers.xtts_serve", "XTTS_FILES"
@@ -589,7 +589,7 @@ class XTTS(ServedEngine):
 
 class F5TTS(ServedEngine):
     id, name = "f5_tts", "F5-TTS"
-    desc = "참고 문장 하나로 억양까지 자연스럽게 따라 해요. 영어와 중국어로 배운 모델이라 한국어는 서툴러요."
+    desc = "참고 문장 하나로 억양까지 따라 해요. 한국어는 서툴러요."
     tags = ["영어·중국어", "빠른 복제", "비상업"]
     files = env = "f5_tts"
     serve_module, files_env = "server.workers.f5_serve", "F5_FILES"
@@ -599,7 +599,7 @@ class F5TTS(ServedEngine):
 
 class CosyVoice2(ServedEngine):
     id, name = "cosyvoice2", "CosyVoice 2"
-    desc = "한국어를 포함한 여러 언어와 감정 표현에 강해요. 참고 문장 하나로 바로 따라 해요. 상업적으로도 쓸 수 있어요."
+    desc = "한국어 포함 여러 언어, 감정 표현에 강해요. 참고 문장 하나로 바로 따라 해요."
     tags = ["한국어", "다국어", "빠른 복제", "상업 이용 가능"]
     files = env = "cosyvoice2"
     serve_module, files_env = "server.workers.cosyvoice_serve", "COSY_FILES"
@@ -737,15 +737,15 @@ class LLM(ServedEngine):
 
 
 LLMS = [
-    LLM("qwen3_4b", "Qwen3 4B", "말투와 업무 답변 모두 무난해요. 처음이라면 이 모델을 추천해요.",
+    LLM("qwen3_4b", "Qwen3 4B", "말투와 업무 답변 모두 무난해요. 12GB 그래픽카드에 알맞아요.",
         ["추천", "한국어", "상업 이용 가능"], 8, "Apache-2.0 (상업 이용 가능)"),
-    LLM("qwen3_1_7b", "Qwen3 1.7B", "가볍고 빨라요. 말투를 익히는 데는 충분하고 학습도 금방 끝나요.",
+    LLM("qwen3_1_7b", "Qwen3 1.7B", "가볍고 빨라요. 말투를 익히기엔 충분해요.",
         ["가벼움", "한국어", "상업 이용 가능"], 6, "Apache-2.0 (상업 이용 가능)"),
-    LLM("qwen3_8b", "Qwen3 8B", "더 똑똑하지만 학습이 오래 걸리고 그래픽카드 메모리를 많이 써요.",
+    LLM("qwen3_8b", "Qwen3 8B", "답이 더 낫지만 학습이 오래 걸리고 메모리를 많이 써요.",
         ["똑똑함", "한국어", "상업 이용 가능"], 11, "Apache-2.0 (상업 이용 가능)"),
-    LLM("gemma3_4b", "Gemma 3 4B", "한국어 문장이 자연스러운 편이에요. Gemma 이용 약관을 따라야 해요.",
+    LLM("gemma3_4b", "Gemma 3 4B", "한국어 문장이 자연스러운 편. Gemma 이용 약관을 따라요.",
         ["한국어", "자연스러운 문장", "Gemma 약관"], 9, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
-    LLM("gemma3_12b", "Gemma 3 12B", "가장 크고 똑똑하지만 12GB 그래픽카드에서는 빠듯하고 학습이 오래 걸려요.",
+    LLM("gemma3_12b", "Gemma 3 12B", "가장 크지만 12GB 그래픽카드에선 빠듯하고 오래 걸려요.",
         ["똑똑함", "한국어", "Gemma 약관"], 13, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
 ]
 

@@ -28,7 +28,7 @@ def fail(msg):
 def files():
     d = Path(os.environ.get("LLM_FILES") or "")
     if not (d / "config.json").exists():
-        fail("모델 파일이 없어요. 모델 다운로드에서 다시 받아 주세요.")
+        fail("모델 파일이 없어요. 모델 받기에서 다시 받아 주세요.")
     return d
 
 

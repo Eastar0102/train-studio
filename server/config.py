@@ -45,6 +45,16 @@ def load_settings():
     return _merge(DEFAULTS, user)
 
 
+def save_ui(prefs):
+    """What the window remembers between launches (last page, chosen models, 고급 설정). Replaced whole, not
+    merged, so a setting put back to automatic is really gone. Kept here and not in the browser's storage:
+    the window starts in private mode and its port can change, so that storage does not last."""
+    s = load_settings()
+    s["ui"] = prefs if isinstance(prefs, dict) else {}
+    SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    return s["ui"]
+
+
 def save_settings(patch):
     s = _merge(load_settings(), patch)
     SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")

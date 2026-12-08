@@ -3,9 +3,25 @@
 
 // ------------------------------------------------------------------ actions
 const A = {
-  view: (v) => { S.view = v; render(); },
+  view: (v) => { S.view = v; savePrefs(); render(); window.scrollTo(0, 0); },
+  // a line in the running list: open the page where that work shows
+  openJob: (id) => {
+    const j = S.jobs.find((x) => x.id === id);
+    if (!j) return;
+    const m = j.meta || {}, e = engineById(m.engine) || {};
+    const kind = e.kind || 'tts';
+    if (j.kind === 'train') {
+      S.view = kind;
+      if (kind === 'stt') S.stt.step = 3; else if (kind === 'llm') S.llm.step = 3; else S.step = 3;
+    } else if (j.kind === 'prepare') { S.view = isStt() ? 'stt' : 'tts'; if (isStt()) S.stt.step = 2; else S.step = 2; }
+    else if (j.kind === 'qa') { S.view = 'llm'; S.llm.step = 2; S.llm.picked.add(m.dataset); llmLoadSamples(); }
+    else if (j.kind === 'export') { S.view = 'llm'; S.llm.step = 4; }
+    else if (j.kind === 'eval') S.view = 'models';
+    else S.view = 'library';
+    savePrefs(); render(); window.scrollTo(0, 0);
+  },
   step: (n) => { S.step = Number(n); if (S.step === 2) ensureClips(); render(); },
-  pickModel: (id) => { S.model = id; S.cont = null; render(); },
+  pickModel: (id) => { S.model = id; S.cont = null; savePrefs(); render(); },
   clearCont: () => { S.cont = null; render(); },
   findGsv: async () => {
     S.setupFound = 'busy'; render();
@@ -208,7 +224,7 @@ const A = {
   },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
   scrollTo: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
-  // 모델 다운로드: one button per model
+  // 모델 받기: one button per model
   prepAsk: (eid) => { S.confirm = { id: eid, what: 'prep' }; render(); },
   prepGo: async (eid) => {
     try {

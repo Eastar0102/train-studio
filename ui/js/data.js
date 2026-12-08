@@ -9,6 +9,7 @@ async function loadAll() {
   Object.assign(S, { engines, datasets, models, settings });
   S.setup = await api('/api/setup').catch(() => S.setup);
   await Promise.all([refreshModelFiles(), refreshEnvs(), refreshLlmData()]).catch(() => {});
+  if (!S.booted) applyPrefs(settings.ui);
   // first run with nothing usable yet: start on the page that says what to set up
   if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
   S.booted = true;
@@ -166,6 +167,15 @@ async function pollJobs() {
     if (['done', 'failed', 'canceled'].includes(job.status)) await refreshModels();
   }
   if (changed) render();
+}
+// the list of running work under the menu
+async function pollRuns() {
+  const list = await api('/api/jobs?active=1').catch(() => null);
+  if (!list) return;
+  const same = JSON.stringify(list) === JSON.stringify(S.jobs);
+  S.jobs = list;
+  const box = document.getElementById('runs');
+  if (box && !same) box.innerHTML = runsBox();
 }
 async function pollGpu() {
   try { S.gpu = (await api('/api/system')).gpu; } catch (e) { S.gpu = null; }

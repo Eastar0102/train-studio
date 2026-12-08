@@ -146,6 +146,11 @@ def put_settings(patch: dict):
     return config.save_settings(patch)
 
 
+@app.put("/api/settings/ui")
+def put_ui(prefs: dict):
+    return config.save_ui(prefs)
+
+
 # ------------------------------------------------------------------ first-run setup
 @app.get("/api/setup")
 def setup_status():
@@ -1211,8 +1216,12 @@ def reveal(mid: str):
 
 # ------------------------------------------------------------------ jobs
 @app.get("/api/jobs")
-def jobs():
-    return manager.list()
+def jobs(active: bool = False):
+    """All jobs, or with ?active=1 only those queued, running or paused, without their logs and charts."""
+    if not active:
+        return manager.list()
+    keep = ("id", "kind", "title", "status", "pct", "stage", "eta_sec", "meta")
+    return [{k: j[k] for k in keep} for j in manager.list() if j["status"] in ("queued", "running", "paused")]
 
 
 @app.get("/api/jobs/{job_id}")

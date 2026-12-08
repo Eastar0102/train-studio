@@ -95,6 +95,12 @@ document.addEventListener('change', async (ev) => {
     } catch (e) { fail(e); }
   }
 });
+// Esc closes the ‘지울까요?’ question that is open
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape' || !S.confirm || ev.isComposing) return;
+  S.confirm = null;
+  render();
+});
 // Enter in a one-line field / Ctrl+Enter in a text box runs its action
 document.addEventListener('keydown', (ev) => {
   const t = ev.target, act = t.dataset && t.dataset.enter;
@@ -142,7 +148,8 @@ window.addEventListener('drop', (e) => e.preventDefault());
 (async () => {
   try { await loadAll(); } catch (e) { fail(e); }
   render();
-  pollGpu();
+  pollGpu(); pollRuns();
   setInterval(pollJobs, 1000);
+  setInterval(pollRuns, 2000);
   setInterval(pollGpu, 3000);
 })();
