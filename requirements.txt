@@ -14,3 +14,5 @@ pyyaml
 transformers>=4.45
 peft>=0.13
 requests
+# LLM tab: reading the text of PDF documents (the app can also install it itself when it is missing)
+pypdf>=5.1

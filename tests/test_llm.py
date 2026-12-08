@@ -97,8 +97,8 @@ def test_tables_and_jsonl():
     got = llm_data.samples("d.jsonl", jl, llm_data.inspect("d.jsonl", jl))
     assert [s["messages"][-1]["content"] for s in got] == ["a1", "짧은 글", "r", "g"]
     assert got[1]["messages"][0]["content"] == "요약해\n\n긴 글"
-    assert llm_data.inspect("x.txt", "아무 글".encode("utf-8"))["kind"] == "unknown"
-    assert llm_data.inspect("x.txt", "카카오톡".encode("cp949"))["kind"] == "unknown"   # old Korean encoding reads
+    assert llm_data.inspect("x.txt", "아무 글".encode("utf-8"))["error"]   # too short to be a document either
+    assert llm_data.inspect("x.txt", "카카오톡".encode("cp949"))["error"]   # old Korean encoding reads
 
 
 def test_personal_numbers_are_masked():

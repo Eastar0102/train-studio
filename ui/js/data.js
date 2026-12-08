@@ -97,6 +97,21 @@ async function pollJobs() {
     if (job.status === 'done') { await refreshModels(); toast('GGUF 파일을 만들었어요.'); }
     else if (job.status === 'failed') toast(job.error || 'GGUF 파일을 만들지 못했어요');
   }
+  for (const d of S.llm.data || []) {   // documents: question-answer pairs being written
+    const j = d.qa_job;
+    if (!j || !['queued', 'running', 'paused'].includes(j.status)) continue;
+    const job = await api(`/api/jobs/${j.id}`).catch(() => null);
+    if (!job) continue;
+    d.qa_job = job;
+    changed = true;
+    if (!['queued', 'running', 'paused'].includes(job.status)) {
+      await refreshLlmData();
+      delete S.llm.samples[d.id];
+      if (S.llm.step === 2) await llmLoadSamples();
+      if (job.status === 'done') toast(`‘${d.name}’ 문서로 문답을 만들었어요. 미리 보기에서 확인해 주세요.`);
+      else if (job.status === 'failed') toast(job.error || '문답을 만들지 못했어요');
+    }
+  }
   const ij = S.stt.install;
   if (ij && ['queued', 'running'].includes(ij.status)) {
     const job = await api(`/api/jobs/${ij.id}`).catch(() => null);

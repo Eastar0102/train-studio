@@ -7,13 +7,13 @@ const llmEngines = () => S.engines.filter((e) => e.kind === 'llm');
 const llmModels = () => S.models.filter((m) => kindOf(m) === 'llm');
 const llmPicked = () => (S.llm.data || []).filter((d) => S.llm.picked.has(d.id));
 const LLM_REC = 100;   // conversations that make a noticeable difference
-const KIND_LABEL = { chat: '카카오톡 대화', table: '질문·답변 표', jsonl: 'JSONL' };
+const KIND_LABEL = { chat: '카카오톡 대화', table: '질문·답변 표', jsonl: 'JSONL', doc: '문서' };
 
 function llmPage() {
   const L = S.llm;
   const body = [llmStep1, llmStep2, llmStep3, llmStep4][L.step - 1]();
   return `<div class="pagehead"><h1>내 말투로 대답하는 LLM 만들기</h1>
-    <p class="lead">카카오톡 대화나 자주 받는 질문과 답변을 넣으면, 그 말투와 답하는 방식을 대화 모델에 가르쳐요.</p></div>
+    <p class="lead">카카오톡 대화, 자주 받는 질문과 답변, 회사 문서를 넣으면 그 말투와 답하는 방식, 문서 내용을 대화 모델에 가르쳐요.</p></div>
     ${stepper(LLM_STEPS, L.step, 'llmStep')}${body}`;
 }
 
@@ -45,6 +45,7 @@ function llmStep1() {
   if (e && e.fits_gpu === false) checks.push([false, `${e.name}은(는) 이 PC 그래픽카드로는 빠듯해요 (${e.vram_gb}GB 권장). 더 작은 모델을 추천해요.`]);
   if (!S.gpu) checks.push([false, 'NVIDIA 그래픽카드가 있어야 학습할 수 있어요.']);
   if (needMe) checks.push([false, '카카오톡 대화에서 누가 나인지 다음 단계에서 골라 주세요']);
+  if (sel.some((d) => d.files.some((f) => f.kind === 'doc' && (f.qa_done || 0) < f.count))) checks.push([true, '문서는 다음 단계에서 기본 모델이 질문과 답을 만들어서 배워요']);
   if (sel.length) checks.push([used >= 10, used >= LLM_REC ? `대화 ${used}개로 학습해요` : used >= 10 ? `대화 ${used}개로도 해 볼 수 있어요. ${LLM_REC}개 넘게 있으면 더 닮아요.` : '대화가 10개 이상 필요해요']);
   else checks.push([false, '아직 고른 데이터가 없어요']);
   checks.push([true, '전화번호·이메일 같은 개인 번호는 자동으로 가려요 (다음 단계에서 끌 수 있어요)']);
@@ -71,9 +72,10 @@ function llmStep1() {
 
 function llmDrop(target) {
   return `<div class="drop inline" data-drop="${target}"><span style="color:var(--accent)">${I.upload}</span>
-    <span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><b>${S.llm.uploading ? '파일을 읽는 중…' : '대화 파일을 끌어다 놓으세요'}</b>
-      <span class="small">카카오톡 대화 내보내기(.txt) · 질문·답변 표(.csv, .xlsx) · JSONL</span></span>
-    <label class="btn">파일 선택<input type="file" multiple hidden accept=".txt,.csv,.tsv,.xlsx,.jsonl,.json" data-change="llmFile" data-arg="${target}"></label></div>`;
+    <span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><b>${S.llm.uploading ? '파일을 읽는 중…' : '대화나 문서 파일을 끌어다 놓으세요'}</b>
+      <span class="small">카카오톡 대화 내보내기(.txt) · 질문·답변 표(.csv, .xlsx) · JSONL · 문서(.pdf, .docx, .md, .txt)</span></span>
+    <label class="btn">파일 선택<input type="file" multiple hidden accept=".txt,.csv,.tsv,.xlsx,.jsonl,.json,.pdf,.docx,.md,.markdown" data-change="llmFile" data-arg="${target}"></label></div>
+    ${S.llm.needPdf ? llmPdfTool() : ''}`;
 }
 
 function llmDataCard() {
@@ -122,7 +124,7 @@ function llmDsCard(d) {
         ${(f.speakers || []).slice(0, 12).map(([n, c]) => `<button class="chip ${f.me === n ? 'on' : ''}" role="radio" aria-checked="${f.me === n}" data-act="llmMe" data-arg="${esc(d.id)}|${esc(f.name)}|${esc(n)}">${esc(n)} <span class="small">${c}</span></button>`).join('')}</div>` : '';
     return `<div class="listrow" style="flex-direction:column;align-items:stretch;gap:2px">
       <div class="row" style="gap:8px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${I.file} ${esc(f.name)}</span>
-        <span class="small">${KIND_LABEL[f.kind] || f.kind} · ${f.kind === 'chat' ? `메시지 ${f.count}개` : `${f.count}개`}</span>
+        <span class="small">${KIND_LABEL[f.kind] || f.kind} · ${f.kind === 'chat' ? `메시지 ${f.count}개` : f.kind === 'doc' ? `${f.pages ? `${f.pages}쪽 · ` : ''}조각 ${f.count}개 · 문답 ${f.qa_count || 0}개` : `${f.count}개`}</span>
         <button class="btn ghost sm" style="color:var(--bad)" data-act="llmRmFile" data-arg="${esc(d.id)}|${esc(f.name)}" aria-label="${esc(f.name)} 빼기">빼기</button></div>
       ${f.kind === 'chat' ? `<span class="small" style="${f.me ? '' : 'color:var(--warn-ink);font-weight:600'}">${f.me ? `‘${esc(f.me)}’의 메시지를 배울 답으로 써요. 다른 사람이면 바꿔 주세요.` : '이 대화에서 나는 누구인가요? 내 메시지를 배울 답으로 써요.'}</span>${who}` : ''}</div>`;
   }).join('');
@@ -132,10 +134,11 @@ function llmDsCard(d) {
   const samples = !list ? '<div class="empty small">불러오는 중…</div>' : !list.length ? '<div class="empty small">아직 배울 대화가 없어요.</div>'
     : shown.map((s) => `<div class="sample ${s.include ? '' : 'off'}">
         <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" ${s.include ? 'checked' : ''} data-change="llmInc" data-arg="${esc(d.id)}|${s.id}"><span class="small">${s.include ? '학습에 써요' : '빼 둠'}</span></label>
-        ${s.messages.slice(-5).map((m, i, a) => `<div class="say ${m.role}${i === a.length - 1 ? ' learn' : ''}"><span class="small">${i === a.length - 1 ? '배울 답' : m.role === 'user' ? '상대' : '나'}</span><p>${esc(m.content)}</p></div>`).join('')}</div>`).join('');
+        ${s.messages.slice(-5).map((m, i, a) => `<div class="say ${m.role}${i === a.length - 1 ? ' learn' : ''}"><span class="small">${i === a.length - 1 ? '배울 답' : s.source === 'doc' ? '질문' : m.role === 'user' ? '상대' : '나'}</span><p>${esc(m.content)}</p></div>`).join('')}</div>`).join('');
   return `<section class="card"><div class="row" style="gap:10px;flex-wrap:wrap"><h2 style="flex:1">${esc(d.name)}</h2>
       <span class="pill ${d.used ? 'ok' : ''}">학습할 대화 ${d.used} / ${d.count}</span></div>
     <div style="display:flex;flex-direction:column;gap:8px">${files}</div>
+    ${llmQaPanel(d)}
     ${llmDrop('llm:' + d.id)}
     <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" ${d.mask ? 'checked' : ''} data-change="llmMask" data-arg="${d.id}">
       <span>전화번호·이메일·주민번호·카드·계좌 번호 가리기 <span class="small">([전화번호]처럼 바꿔서 배워요. 모델이 남의 번호를 외워 말하지 않게 해요.)</span></span></label>
@@ -143,6 +146,46 @@ function llmDsCard(d) {
       <p class="small" style="margin:0 0 8px">강조된 칸이 모델이 배울 답이에요. 이상한 대화는 체크를 풀어 빼 주세요.</p>
       <div class="samples">${samples}</div>
       ${list && list.length > limit ? `<button class="btn ghost sm" data-act="llmMore" data-arg="${d.id}">${Math.min(60, list.length - limit)}개 더 보기 (${list.length - limit}개 남음)</button>` : ''}</div></section>`;
+}
+
+// documents: the base model writes question-answer pairs from each chunk (workers/llm_qa.py)
+function llmQaPanel(d) {
+  const docs = d.files.filter((f) => f.kind === 'doc');
+  if (!docs.length) return '';
+  const j = d.qa_job, e = engineById(S.llm.model);
+  const chunks = docs.reduce((a, f) => a + f.count, 0), made = docs.reduce((a, f) => a + (f.qa_done || 0), 0);
+  const pairs = docs.reduce((a, f) => a + (f.qa_count || 0), 0), left = chunks - made;
+  if (j && live(j)) {
+    const pct = Math.floor(j.pct || 0);
+    return `<div class="panel"><h3>문서로 문답 만드는 중</h3>
+      <div class="setup-run"><div class="row" style="justify-content:space-between"><b>${j.status === 'queued' ? '차례 기다리는 중' : `${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
+      <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="문답 만드는 중"><i style="width:${pct}%"></i></div>
+      <div class="row" style="justify-content:space-between"><span class="small">${fmtEta(j.eta_sec)} · 만든 문답은 조각마다 저장돼서 멈춰도 이어서 만들 수 있어요.</span>
+        <button class="btn sm" data-act="llmGgufStop" data-arg="${j.id}">멈추기</button></div></div></div>`;
+  }
+  const mins = Math.max(1, Math.round(left * ((e && e.vram_gb >= 11) ? 30 : 15) / 60));
+  const ready = e && e.ready;
+  const redo = S.confirm && S.confirm.id === d.id && S.confirm.what === 'qaredo';
+  return `<div class="panel"><h3>문서로 문답 만들기</h3>
+    <p class="small" style="margin:0">문서는 글을 그대로 외우게 하지 않아요. ${e ? `고른 기본 모델(${esc(e.name)})이` : '기본 모델이'} 조각마다 그 글로 답할 수 있는 질문과 답을 만들고, 그 문답으로 학습해서 문서 내용을 물으면 답하게 돼요.
+      다 만든 뒤 아래 미리 보기에서 틀린 문답은 체크를 풀어 빼 주세요.${e && e.id === 'qwen3_1_7b' ? ' 작은 모델은 문답이 엉성할 수 있어서 4B 이상을 추천해요.' : ''}</p>
+    <span class="small"><b>조각 ${chunks}개 중 ${made}개</b>에서 문답 ${pairs}개를 만들었어요.</span>
+    ${j && j.status === 'failed' ? `<span class="hint-warn">${esc(j.error || '문답을 만들지 못했어요')}</span>` : ''}
+    ${!ready ? `<span class="hint-warn">${e ? `${esc(e.name)}을(를) 먼저 준비해야 문답을 만들 수 있어요.` : '1단계에서 기본 모델을 골라 주세요.'}</span>` : ''}
+    ${redo ? `<div class="note warnnote"><span>만든 문답 ${pairs}개를 모두 지우고 처음부터 다시 만들어요. 빼 둔 표시도 사라져요.</span>
+      <span class="row"><button class="btn sm danger" data-act="llmQa" data-arg="${d.id}|redo">다시 만들기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`
+    : `<div class="row" style="gap:8px;flex-wrap:wrap">
+      ${left > 0 ? `<button class="btn primary sm" data-act="llmQa" data-arg="${d.id}" ${ready ? '' : 'disabled'}>${made ? '남은 조각 이어서 만들기' : '문답 만들기'} (약 ${mins}분)</button>` : ''}
+      ${made ? `<button class="btn ghost sm" data-act="llmQaRedoAsk" data-arg="${d.id}" ${ready ? '' : 'disabled'}>처음부터 다시 만들기</button>` : ''}
+      ${!ready && e ? '<button class="btn sm" data-act="llmStep" data-arg="1">준비하러 가기</button>' : ''}</div>`}
+  </div>`;
+}
+
+function llmPdfTool() {
+  const j = S.llm.pdfJob;
+  if (j && live(j)) return '<div class="note"><span>PDF 읽기 도구를 설치하는 중이에요…</span></div>';
+  return `<div class="note warnnote"><span>PDF에서 글자를 읽으려면 작은 도구(pypdf, 1MB 정도)를 앱에 설치해야 해요. 한 번만 하면 돼요.${j && j.status === 'failed' ? ` 설치하지 못했어요: ${esc(j.error || '')}` : ''}</span>
+    <button class="btn sm primary" data-act="llmPdfTool">PDF 읽기 도구 설치</button></div>`;
 }
 
 // ------------------------------------------------------------------ step 3
@@ -348,7 +391,10 @@ async function llmUpload(files, target) {
     for (const f of files) fd.append('files', f);
     const r = await api(`/api/llm/data/${did}/files`, { body: fd });
     const bad = r.report.filter((x) => !x.ok);
+    if (bad.some((x) => x.need_tool === 'pypdf')) L.needPdf = true;
+    const docs = r.report.filter((x) => x.ok && x.kind === 'doc');
     if (bad.length) toast(bad.map((x) => `${x.file}: ${x.message}`).join(' · '));
+    else if (docs.length) toast(`문서 ${docs.length}개를 넣었어요 (조각 ${docs.reduce((a, x) => a + x.count, 0)}개). 2단계에서 문답을 만들어요.`);
     else toast(`대화 ${r.dataset.count}개를 찾았어요.`);
     if (!r.dataset.files.length) await api(`/api/llm/data/${did}`, { method: 'DELETE' });
     else { L.picked.add(did); delete L.samples[did]; }
@@ -500,6 +546,26 @@ Object.assign(A, {
   },
   llmGguf: async (mid) => {
     try { S.llm.gguf[mid] = await api(`/api/models/${mid}/gguf`, { method: 'POST' }); await refreshModels(); render(); } catch (e) { fail(e); }
+  },
+  llmQa: async (arg) => {
+    const [did, redo] = arg.split('|');
+    try {
+      const j = await api(`/api/llm/data/${did}/qa`, { body: { engine: S.llm.model, redo: redo === 'redo' } });
+      S.confirm = null;
+      if (redo) delete S.llm.samples[did];
+      llmSetDs({ id: did, qa_job: j }); render();
+      toast('문답을 만들기 시작했어요. 다른 화면으로 가도 계속 만들어요.');
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+  llmQaRedoAsk: (did) => { S.confirm = { id: did, what: 'qaredo' }; render(); },
+  llmPdfTool: async () => {
+    try {
+      let j = S.llm.pdfJob = await api('/api/llm/pdf-tool', { method: 'POST' }); render();
+      while (live(j)) { await new Promise((r) => setTimeout(r, 1500)); j = S.llm.pdfJob = await api(`/api/jobs/${j.id}`); }
+      if (j.status === 'done') { S.llm.needPdf = false; toast('PDF 읽기 도구를 설치했어요. PDF를 다시 넣어 주세요.'); }
+      else toast(j.error || '설치하지 못했어요');
+      render();
+    } catch (e) { fail(e); }
   },
   llmGgufStop: async (jid) => {
     try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); toast('멈췄어요.'); } catch (e) { fail(e); }

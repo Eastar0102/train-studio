@@ -5,6 +5,9 @@
   table  Question/answer sheets (.csv, .tsv, .xlsx): one row, one exchange.
   jsonl  Files already made for fine-tuning: {"messages": [...]}, {"instruction", "input", "output"},
          {"prompt", "response"}, {"question", "answer"}.
+  doc    Documents (.pdf, .docx, .md, and .txt that is not a chat). Their text is cut into chunks here; the
+         base model then writes question-answer pairs from each chunk (workers/llm_qa.py), and those pairs,
+         once the user has looked them over, are what the model learns.
 
 Every sample is {"id", "messages": [{"role": "user"|"assistant", "content"}...], "source", "include"}; the
 last message is the answer the model learns, the ones before it are what it sees first.
@@ -18,7 +21,10 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
-TEXT_EXT = {".txt", ".csv", ".tsv", ".jsonl", ".json", ".xlsx"}
+TEXT_EXT = {".txt", ".csv", ".tsv", ".jsonl", ".json", ".xlsx", ".pdf", ".docx", ".md", ".markdown"}
+CHUNK_CHARS = 1200       # one chunk of a document: about one page, a few hundred tokens
+MAX_DOC_CHARS = 3_000_000
+MAX_XML = 64 << 20       # a .docx part bigger than this is refused (zip bomb)
 MAX_CONTEXT = 4          # turns of conversation shown before each answer
 SESSION_GAP_MIN = 120    # a longer silence starts a new conversation
 
@@ -268,10 +274,106 @@ def mask(text):
 
 
 # ---------------------------------------------------------------- one file -> samples
+# ---------------------------------------------------------------- documents
+class MissingTool(Exception):
+    """A document needs a reader that is not installed yet (PDF: pypdf)."""
+
+
+def docx_text(raw: bytes):
+    """The text of a Word .docx, paragraph by paragraph (standard library only)."""
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    if z.getinfo("word/document.xml").file_size > MAX_XML:
+        raise ValueError("문서가 너무 커요")
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    out = []
+    for p in ElementTree.fromstring(z.read("word/document.xml")).iter(w + "p"):
+        parts = []
+        for el in p.iter():
+            if el.tag == w + "t":
+                parts.append(el.text or "")
+            elif el.tag == w + "tab":
+                parts.append("\t")
+            elif el.tag in (w + "br", w + "cr"):
+                parts.append("\n")
+        out.append("".join(parts))
+    return "\n".join(out)
+
+
+def pdf_text(raw: bytes):
+    """-> (text, pages). Needs pypdf; a scanned PDF (pictures of pages) has no text to read."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise MissingTool("pypdf")
+    r = PdfReader(io.BytesIO(raw))
+    if r.is_encrypted and not r.decrypt(""):
+        raise ValueError("암호가 걸린 PDF예요. 암호를 푼 PDF를 넣어 주세요.")
+    pages = [(pg.extract_text() or "") for pg in r.pages]
+    return "\n\n".join(pages), len(pages)
+
+
+def clean_text(text):
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\u00a0", " ")
+    text = re.sub(r"[ \t\f\v]+", " ", text)
+    text = re.sub(r" ?\n ?", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def doc_text(name, raw):
+    """-> (text, pages or None) of a document."""
+    low = name.lower()
+    if low.endswith(".pdf"):
+        text, pages = pdf_text(raw)
+    elif low.endswith(".docx"):
+        text, pages = docx_text(raw), None
+    else:
+        text, pages = read_text(raw), None
+    return clean_text(text)[:MAX_DOC_CHARS], pages
+
+
+def chunks(text, size=CHUNK_CHARS):
+    """Cut a document into pieces of about `size` characters (at most 1.2 times that), at paragraph ends
+    where it can, else at sentence ends. A very short last piece joins the one before."""
+    pieces = []
+    for para in re.split(r"\n\s*\n|\n(?=#)", text):
+        para = para.strip()
+        while len(para) > size:          # a long paragraph: cut at the last sentence end that fits
+            cut = max(para.rfind(x, 0, size) for x in (". ", "다. ", "? ", "! ", "\n", "。"))
+            cut = cut + 1 if cut > size // 3 else size
+            pieces.append(para[:cut].strip())
+            para = para[cut:].strip()
+        if para:
+            pieces.append(para)
+    out = []
+    for p in pieces:
+        if out and len(out[-1]) + len(p) + 2 <= size:
+            out[-1] += "\n\n" + p
+        else:
+            out.append(p)
+    if len(out) > 1 and len(out[-1]) < size // 5 and len(out[-2]) + len(out[-1]) <= size * 1.2:
+        out[-2] += "\n\n" + out.pop()
+    return [c for c in out if len(c) >= 20]
+
+
+def doc_samples(items, name, masking=True):
+    """Question-answer pairs the base model wrote from a document (workers/llm_qa.py) as samples."""
+    res = []
+    for it in items:
+        q, a = it["q"], it["a"]
+        if masking:
+            q, a = mask(q), mask(a)
+        msgs = [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        key = hashlib.sha1(json.dumps([name, it.get("chunk"), msgs], ensure_ascii=False).encode()).hexdigest()[:12]
+        res.append({"id": key, "file": name, "source": "doc", "chunk": it.get("chunk"), "messages": msgs, "include": True})
+    return res
+
+
 def inspect(name, raw):
     """What a file is and what it holds. -> {"kind", "count", "speakers", "me", "error"}"""
     low = name.lower()
     try:
+        if low.endswith((".pdf", ".docx", ".md", ".markdown")):
+            return inspect_doc(name, raw)
         if low.endswith((".jsonl", ".json")):
             return {"kind": "jsonl", "count": len(json_samples(read_text(raw)))}
         if low.endswith((".csv", ".tsv", ".xlsx")):
@@ -284,10 +386,23 @@ def inspect(name, raw):
         if is_kakao(text):
             msgs, other = parse_kakao(text)
             return {"kind": "chat", "count": len(msgs), "speakers": speakers(msgs), "me": guess_me(msgs, other)}
-        return {"kind": "unknown", "count": 0,
-                "error": "카카오톡 대화 내보내기, 질문·답변 표(CSV·엑셀), JSONL 형식이 아니에요."}
+        return inspect_doc(name, raw)    # any other text: a document
+    except MissingTool:
+        return {"kind": "doc", "count": 0, "need_tool": "pypdf",
+                "error": "PDF를 읽는 도구(pypdf)가 아직 없어요. ‘PDF 읽기 도구 설치’를 누른 뒤 다시 넣어 주세요."}
     except Exception as e:   # broken file: say so instead of failing the whole upload
         return {"kind": "unknown", "count": 0, "error": f"파일을 읽지 못했어요: {e}"[:200]}
+
+
+def inspect_doc(name, raw):
+    text, pages = doc_text(name, raw)
+    parts = chunks(text)
+    if not parts:
+        why = "글자를 찾지 못했어요." + (" 스캔한 PDF(그림으로 된 쪽)는 읽을 수 없어요." if pages else "")
+        return {"kind": "doc", "count": 0, "error": why}
+    if pages and len(text) < 30 * pages:
+        return {"kind": "doc", "count": 0, "error": f"{pages}쪽인데 글자가 거의 없어요. 스캔한 PDF는 읽을 수 없어요."}
+    return {"kind": "doc", "count": len(parts), "chars": len(text), "pages": pages, "chunks": parts}
 
 
 def samples(name, raw, info, masking=True):

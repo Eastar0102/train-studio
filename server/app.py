@@ -413,8 +413,13 @@ def llm_rebuild(d):
     old = {x["id"]: x["include"] for x in read_json(d / "samples.json", []) or []}
     out = []
     for f in meta["files"]:
-        raw = (d / "raw" / f["name"]).read_bytes()
-        for x in llm_data.samples(f["name"], raw, f, masking=meta.get("mask", True)):
+        if f.get("kind") == "doc":    # the pairs the base model wrote from it (workers/llm_qa.py)
+            qa = read_json(d / "docs" / f"{f['name']}.qa.json", {}) or {}
+            f["qa_done"], f["qa_count"] = len(qa.get("done") or []), len(qa.get("items") or [])
+            made = llm_data.doc_samples(qa.get("items") or [], f["name"], masking=meta.get("mask", True))
+        else:
+            made = llm_data.samples(f["name"], (d / "raw" / f["name"]).read_bytes(), f, masking=meta.get("mask", True))
+        for x in made:
             x["include"] = old.get(x["id"], True)
             out.append(x)
     write_json(d / "samples.json", out)
@@ -425,10 +430,20 @@ def llm_rebuild(d):
     return meta
 
 
+def _qa_job(did, live_only=False):
+    """The latest job writing question-answer pairs from this data's documents."""
+    js = [j for j in manager.list() if j["kind"] == "qa" and j["meta"].get("dataset") == did]
+    if live_only:
+        js = [j for j in js if j["status"] in ("queued", "running", "paused")]
+    return max(js, key=lambda j: j["created"]) if js else None
+
+
 def llm_public(meta, models=None):
     meta = dict(meta)
     if models is not None:
         meta["used_by"] = [m["name"] for m in models if meta["id"] in (m.get("datasets") or [])]
+    if any(f.get("kind") == "doc" for f in meta["files"]):
+        meta["qa_job"] = _qa_job(meta["id"])
     return meta
 
 
@@ -457,12 +472,13 @@ async def llm_upload(did: str, files: List[UploadFile] = File(...)):
     for up in files:
         name = safe_name(up.filename, "data.txt")
         if Path(name).suffix.lower() not in llm_data.TEXT_EXT:
-            report.append({"file": name, "ok": False, "message": "txt, csv, tsv, xlsx, jsonl 파일만 넣을 수 있어요"})
+            report.append({"file": name, "ok": False, "message": "txt, csv, tsv, xlsx, jsonl, pdf, docx, md 파일만 넣을 수 있어요"})
             continue
         raw = await up.read()
         info = llm_data.inspect(name, raw)
         if info.get("error") or not info["count"]:
-            report.append({"file": name, "ok": False, "message": info.get("error") or "읽을 대화가 없어요"})
+            report.append({"file": name, "ok": False, "need_tool": info.get("need_tool"),
+                           "message": info.get("error") or "읽을 대화가 없어요"})
             continue
         dst = d / "raw" / name
         i = 1
@@ -470,6 +486,9 @@ async def llm_upload(did: str, files: List[UploadFile] = File(...)):
             dst = d / "raw" / f"{Path(name).stem}_{i}{Path(name).suffix}"
             i += 1
         dst.write_bytes(raw)
+        parts = info.pop("chunks", None)
+        if parts is not None:    # a document: its text, cut into chunks, waits for the pairs to be written
+            write_json(d / "docs" / f"{dst.name}.json", {"chunks": parts})
         meta["files"].append({"name": dst.name, **info})
         report.append({"file": dst.name, "ok": True, **info})
     write_json(d / "dataset.json", meta)
@@ -504,8 +523,12 @@ def llm_patch(did: str, body: LlmDataPatch):
 def llm_remove_file(did: str, name: str):
     d = llm_dir(did)
     meta = read_json(d / "dataset.json")
+    if _qa_job(did, live_only=True):
+        err(409, "문서로 문답을 만드는 중이에요. 멈춘 뒤에 빼 주세요.")
     meta["files"] = [f for f in meta["files"] if f["name"] != name]
     (d / "raw" / safe_name(name)).unlink(missing_ok=True)
+    for x in (f"{safe_name(name)}.json", f"{safe_name(name)}.qa.json"):
+        (d / "docs" / x).unlink(missing_ok=True)
     write_json(d / "dataset.json", meta)
     return llm_rebuild(d)
 
@@ -513,6 +536,8 @@ def llm_remove_file(did: str, name: str):
 @app.delete("/api/llm/data/{did}")
 def llm_delete(did: str):
     d = llm_dir(did)
+    if _qa_job(did, live_only=True):
+        err(409, "문서로 문답을 만드는 중이에요. 멈춘 뒤에 지워 주세요.")
     shutil.rmtree(d, ignore_errors=True)
     return {"ok": True}
 
@@ -539,6 +564,64 @@ def llm_patch_sample(did: str, sid: str, body: SamplePatch):
     meta["used"] = sum(1 for x in items if x["include"])
     write_json(d / "dataset.json", meta)
     return {"sample": hit, "dataset": meta}
+
+
+QA_MODULE = "server.workers.llm_qa"
+
+
+class QaReq(BaseModel):
+    engine: str               # the base model that writes the pairs (the one about to be trained, usually)
+    redo: bool = False        # throw away the pairs written so far and start over
+
+
+@app.post("/api/llm/data/{did}/qa")
+def llm_make_qa(did: str, req: QaReq):
+    """The base model reads every chunk of this data's documents and writes question-answer pairs.
+    Pairs are saved chunk by chunk, so stopping and starting again carries on."""
+    d = llm_dir(did)
+    meta = read_json(d / "dataset.json")
+    if (j := _qa_job(did, live_only=True)):
+        return j
+    docs = [f for f in meta["files"] if f.get("kind") == "doc"]
+    if not docs:
+        err(400, "문서가 없어요. PDF, 워드(docx), 텍스트 문서를 먼저 넣어 주세요.")
+    eng = ENGINES.get(req.engine)
+    if not eng or eng.kind != "llm":
+        err(400, "대화(LLM) 모델을 골라 주세요.")
+    st = eng.status(None)
+    if not st["ready"]:
+        err(400, f"{eng.name}: {st['note']}")
+    if req.redo:
+        for f in docs:
+            (d / "docs" / f"{f['name']}.qa.json").unlink(missing_ok=True)
+    elif all(f.get("qa_done", 0) >= f["count"] for f in docs):
+        err(400, "모든 조각의 문답을 이미 만들었어요. 다시 만들려면 ‘처음부터 다시 만들기’를 눌러 주세요.")
+    left = sum(f["count"] - (0 if req.redo else f.get("qa_done", 0)) for f in docs)
+
+    def done(job):
+        llm_rebuild(d)   # whatever was written, also when stopped halfway
+
+    return manager.submit("qa", f"문답 만들기: {meta['name']}", ["-m", QA_MODULE, str(d / "docs")],
+                          meta={"dataset": did, "engine": eng.id, "chunks": left}, on_done=done,
+                          before=lambda: (stt.release(), *[e.before_train() for e in ENGINES.values()]),
+                          python=str(envs.python(eng.env)), env=eng._env()).public()
+
+
+@app.post("/api/llm/pdf-tool")
+def llm_pdf_tool():
+    """Install pypdf (a small reader for PDF text, pure Python) into the studio's own Python."""
+    import importlib.util
+    importlib.invalidate_caches()
+    if importlib.util.find_spec("pypdf"):
+        err(400, "이미 설치돼 있어요.")
+    running = next((j for j in manager.list() if j["kind"] == "install" and j["meta"].get("tool") == "pypdf"
+                    and j["status"] in ("queued", "running")), None)
+    if running:
+        return running
+    req = [x.split("#")[0].strip() for x in (config.ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
+    pin = next((r for r in req if r.lower().startswith("pypdf")), "pypdf")
+    return manager.submit("install", "PDF 읽기 도구 설치", ["-m", "pip", "install", "--disable-pip-version-check", pin],
+                          meta={"tool": "pypdf", "packages": [pin]}).public()
 
 
 def gather_samples(ids):
@@ -853,6 +936,9 @@ def train_llm(eng, req):
     info = eng.info(config.load_settings())
     if not info["can_train"]:
         err(400, f"{eng.name}: {info['note']}")
+    for did in req.dataset_ids:
+        if _qa_job(did, live_only=True):
+            err(409, "문서로 문답을 만드는 중이에요. 다 만든 뒤에 학습해 주세요.")
     samples = gather_samples(req.dataset_ids)
     if len(samples) < 10:
         err(400, f"학습할 대화가 {len(samples)}개뿐이에요. 적어도 10개, 넉넉히는 100개 이상 있으면 좋아요.")
