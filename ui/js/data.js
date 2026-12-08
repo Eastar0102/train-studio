@@ -8,7 +8,7 @@ async function loadAll() {
   ]);
   Object.assign(S, { engines, datasets, models, settings });
   S.setup = await api('/api/setup').catch(() => S.setup);
-  await refreshModelFiles().catch(() => {});
+  await Promise.all([refreshModelFiles(), refreshEnvs()]).catch(() => {});
   // first run with nothing usable yet: start on the page that says what to set up
   if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
   S.booted = true;
@@ -26,9 +26,10 @@ async function loadAll() {
     if (stt) Object.assign(S.stt, { job, step: 3 });
     else Object.assign(S, { trainJob: job, step: 3, model: running.engine });
   }
-  if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && ['queued', 'running'].includes(j.status)) || null;
+  if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && !(j.meta || {}).engine && ['queued', 'running'].includes(j.status)) || null;
 }
 async function refreshModelFiles() { S.mfiles = await api('/api/model-files'); }
+async function refreshEnvs() { S.envs = await api('/api/envs'); }
 async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
 async function refreshModels() { S.models = await api('/api/models'); }
 async function loadClips(dsId) { S.clips[dsId] = await api(`/api/datasets/${dsId}/clips`); }
@@ -91,6 +92,18 @@ async function pollJobs() {
       if (!job) continue;
       if (job.status === 'done') { toast(`${job.title.replace('모델 파일 받기: ', '')} 파일을 모두 받았어요.`); S.engines = await api('/api/engines'); }
       else if (job.status === 'failed') toast(job.error || '받지 못했어요. 다시 누르면 이어서 받아요.');
+    }
+  }
+  if ((S.envs || []).some((v) => v.job)) {
+    const was = S.envs.filter((v) => v.job).map((v) => v.job.id);
+    await refreshEnvs().catch(() => {});
+    changed = true;
+    for (const id of was) {
+      if (S.envs.some((v) => v.job && v.job.id === id)) continue;
+      const job = await api(`/api/jobs/${id}`).catch(() => null);
+      if (!job) continue;
+      if (job.status === 'done') { toast(`${job.title.replace('실행 도구 설치: ', '')}를 설치했어요.`); S.engines = await api('/api/engines'); }
+      else if (job.status === 'failed') toast(job.error || '설치하지 못했어요. 다시 누르면 이어서 설치해요.');
     }
   }
   if (S.setup && S.setup.job) {

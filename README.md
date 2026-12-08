@@ -44,7 +44,8 @@ An easy desktop app for training your own voice and language models. [English be
 |---|---|---|
 | TTS | 데모 엔진 | ✅ 전체 흐름 동작 (실제 음성 대신 확인용 소리) |
 | TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 · 고급 설정 · 녹음 다듬기 · 멈춘 곳부터 이어 하기 · 점검과 추천 · 내보내기 |
-| TTS | F5-TTS · CosyVoice 2 · XTTS v2 | 📦 모델 파일 미리 받기·관리 (학습과 말하기는 ⏳ 예정) |
+| TTS | XTTS v2 | 🧪 연결됨: 모델 파일 받기 · 전용 실행 도구 설치 · 빠른 복제 · 학습 · 이어 하기 · 점검 (실제 모델로 확인하는 중) |
+| TTS | F5-TTS · CosyVoice 2 | 📦 모델 파일 미리 받기·관리 (학습과 말하기는 ⏳ 예정) |
 | STT | Whisper large-v3-turbo (LoRA) | ✅ 받아쓰기 확인 · 학습 · 학습 전후 비교 · 멈춘 곳부터 이어 하기 · 데이터 정리에 쓰기 · 로컬 API |
 | LLM | Unsloth 등 | ⏳ 예정 |
 
@@ -105,7 +106,9 @@ print(client.audio.transcriptions.create(model="내 받아쓰기", file=open("me
 
 ### 모델 파일 미리 받기
 
-설정 화면의 '모델 파일 미리 받기'에서 아직 연결하지 않은 TTS 모델(F5-TTS v1 Base, CosyVoice 2 0.5B, XTTS v2)의 공식 파일을 Hugging Face에서 받아 둘 수 있어요.
+설정 화면의 '곧 연결할 모델'에서 아직 연결하지 않은 TTS 모델(F5-TTS v1 Base, CosyVoice 2 0.5B)의 공식 파일을 Hugging Face에서 받아 둘 수 있어요. 연결된 XTTS v2는 같은 방식으로 받은 파일을 그대로 써요.
+
+새 모델을 연결하는 규칙(모델 파일 · 전용 실행 환경 · 학습 작업자 · 말하기)은 [`docs/ENGINES.md`](docs/ENGINES.md)에 있어요.
 
 - 저장소의 특정 버전(커밋)에 고정해서 받고, 필요한 파일만 골라 받아요(약 1.3GB · 3.8GB · 2GB).
 - 끊기거나 멈추면 이어 받고, 큰 파일은 SHA-256으로 손상 여부를 확인해요. 학습이나 데이터 정리 작업과 따로 돌아서 서로 기다리지 않아요.
@@ -149,13 +152,14 @@ Whisper 학습에는 `transformers`와 `peft`가 필요해요. 새로 설치하�
 - **Live metrics and a report:** loss/accuracy charts while training; afterwards a report with the settings used, how each metric moved, and time per stage.
 - **Checkpoint advice:** every checkpoint reads sentences it never saw; Whisper scores clarity and a speaker model scores likeness. Combined with the training curves this yields one recommendation: use an earlier checkpoint, train more, or stop.
 - **STT (Whisper) fine-tuning:** reuse the same recordings to teach Whisper large-v3-turbo your voice and vocabulary with LoRA. Clips you mark as correct are the ground truth; some are held out to compare the character error rate before and after, with example sentences. The result is converted for faster-whisper, can become the transcriber used for data prep, and is served by an OpenAI-compatible `POST /v1/audio/transcriptions`.
-- **Model files ahead of time:** download the official files of F5-TTS, CosyVoice 2 and XTTS v2 (pinned revisions, only the needed files, resumable, SHA-256 checked) and manage them in Settings; connecting them for training and speech comes later.
+- **Model files ahead of time:** download the official files of F5-TTS, CosyVoice 2 and XTTS v2 (pinned revisions, only the needed files, resumable, SHA-256 checked) and manage them in Settings.
+- **XTTS v2 (experimental):** the first model connected through the adapter rules in [`docs/ENGINES.md`](docs/ENGINES.md): its files, its own Python environment, zero-shot cloning, fine-tuning of the GPT part with per-epoch checkpoints, resume, and evaluation. Not yet verified end to end with the real model.
 - **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready models. Local only, like the rest of the API.
 - **Continue, choose, export, tidy:** set any checkpoint as the default voice, continue training a finished model into a new one, export a GPT-SoVITS-ready zip, and free disk space.
 
 ### Status
 
-Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. The STT tab fine-tunes Whisper large-v3-turbo with LoRA. F5-TTS, CosyVoice 2, XTTS v2 and the LLM tab are planned.
+Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. The STT tab fine-tunes Whisper large-v3-turbo with LoRA. XTTS v2 is connected but not yet verified with the real model. F5-TTS, CosyVoice 2 and the LLM tab are planned.
 
 ### Install (Windows)
 

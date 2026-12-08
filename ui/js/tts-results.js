@@ -10,6 +10,9 @@ const METRIC = {
   loss: { label: '오차', tech: 'loss', hint: '학습이 잘될수록 낮아져요.', low: true },
   acc: { label: '정확도', tech: 'accuracy', hint: '학습이 잘될수록 높아져요.', pct: true },
   cer: { label: '틀린 글자 비율', tech: 'CER', hint: '학습에 쓰지 않은 시험 문장을 받아썼을 때 틀린 글자의 비율이에요. 낮을수록 좋아요. 맨 앞 점이 학습 전이에요.', low: true, pct: true },
+  xtts_mel: { label: '소리 예측 오차', tech: 'XTTS mel 손실', hint: '내 목소리의 다음 소리를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
+  xtts_text: { label: '문장 예측 오차', tech: 'XTTS text 손실', hint: '문장을 얼마나 틀리게 예상하는지예요. 크게 오르지만 않으면 돼요.', low: true },
+  xtts_val: { label: '처음 보는 문장 오차', tech: '시험 문장 mel 손실', hint: '학습에 쓰지 않은 문장으로 잰 오차예요. 다시 오르기 시작하면 너무 많이 학습한 거예요. 맨 앞 점이 학습 전이에요.', low: true },
   stt_loss: { label: '오차', tech: 'loss', hint: '학습 문장의 정답 글자를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
 };
 const SETTING = [
@@ -22,6 +25,7 @@ const SETTING = [
   ['fp16', '반정밀도 (fp16)'], ['seed', '난수 시드'],
   ['base_model', '기본 모델'], ['train_clips', '학습 문장 수'], ['test_clips', '시험 문장 수'],
   ['trainable_m', '새로 배우는 부분 (백만 개)'], ['precision', '계산 정밀도'],
+  ['grad_accum', '기울기 누적 (grad accum)'], ['clips', '학습 문장 수'], ['eval_clips', '시험 문장 수'], ['skipped', '길이·글자 때문에 뺀 문장'],
 ];
 // which report row each 고급 설정 key ends up in, to mark the rows the user set by hand
 const OPT_ROW = { saves_sovits: 'save_every_sovits', saves_gpt: 'save_every_gpt' };

@@ -31,12 +31,14 @@ API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 �
 | 처음 실행 안내 | `server/setup.py`, `ui/js/pages.js` |
 | API 추가 | `server/app.py` |
 | 데이터 정리 방식 개선 | `server/workers/prep.py`, `server/audio.py`, 녹음 다듬기는 `server/workers/uvr_clean.py` |
-| 새 TTS 엔진 연결 | `server/engines.py` + `server/workers/` |
+| 새 모델 연결 | [`docs/ENGINES.md`](docs/ENGINES.md)의 규칙대로: `server/engines.py`, `server/model_files.py`, `server/envs.py`, `server/workers/<id>_*.py` (예시: XTTS v2) |
 | 모델 파일 미리 받기 | 목록 `server/model_files.py`의 `CATALOG`, 받기 `server/workers/hf_download.py`, 화면 `ui/js/pages.js` |
 | STT 탭 | 화면 `ui/js/stt.js`, 학습 `server/workers/stt_train.py`, 받아쓰기 `server/stt.py` |
 | 가중치 종류 감지 | `server/weights.py`의 `SIGNATURES` |
 
 ## 새 엔진 붙이기
+
+모델 파일, 전용 실행 환경, 학습 작업자, 말하기를 어떻게 나눠 붙이는지는 **[`docs/ENGINES.md`](docs/ENGINES.md)**에 정리해 뒀어요. 아래는 요약이에요.
 
 1. `server/engines.py`에서 `Engine`을 상속하고 `ENGINES`에 등록해요.
    - `status(settings)`: 설치돼 있는지, 사용자에게 보여줄 안내 문구

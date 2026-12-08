@@ -104,7 +104,8 @@ def test_download_list_and_delete(tmp_path):
         f = {x["id"]: x for x in requests.get(f"{url}/api/model-files").json()}["xtts"]
         assert f["state"] == "ready" and len(f["files"]) == 3 and f["size_mb"] == 3
         eng = {e["id"]: e for e in requests.get(f"{url}/api/engines").json()}
-        assert "받아 뒀어요" in eng["xtts"]["note"] and not eng["xtts"]["ready"]
+        # files in, but XTTS also needs its own environment before it is ready
+        assert not eng["xtts"]["ready"] and [t["what"] for t in eng["xtts"]["todo"]] == ["env"]
 
         (d / "model.pth").write_bytes(b"short")                           # damaged afterwards: no longer ready
         assert {x["id"]: x for x in requests.get(f"{url}/api/model-files").json()}["xtts"]["state"] == "partial"

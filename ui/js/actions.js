@@ -199,6 +199,21 @@ const A = {
   },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
   scrollTo: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  envAsk: (id) => { S.confirm = { id, what: 'envget' }; render(); },
+  envAskDelete: (id) => { S.confirm = { id, what: 'envdel' }; render(); },
+  envGet: async (id) => {
+    try { await api(`/api/envs/${id}/install`, { method: 'POST' }); S.confirm = null; await refreshEnvs(); render(); } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+  envStop: async (jid) => {
+    try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshEnvs(); toast('멈췄어요. 다시 누르면 이어서 설치해요.'); render(); } catch (e) { fail(e); }
+  },
+  envDelete: async (id) => {
+    try {
+      const r = await api(`/api/envs/${id}`, { method: 'DELETE' }); S.confirm = null;
+      await refreshEnvs(); S.engines = await api('/api/engines');
+      toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
   mfAsk: (eid) => { S.confirm = { id: eid, what: 'mfget' }; render(); },
   mfAskDelete: (eid) => { S.confirm = { id: eid, what: 'mfdel' }; render(); },
   mfGoto: (eid) => {
@@ -213,7 +228,7 @@ const A = {
     try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshModelFiles(); toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어 받아요.'); render(); } catch (e) { fail(e); }
   },
   mfDelete: async (eid) => {
-    try { const r = await api(`/api/model-files/${eid}`, { method: 'DELETE' }); S.confirm = null; await refreshModelFiles(); toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render(); }
+    try { const r = await api(`/api/model-files/${eid}`, { method: 'DELETE' }); S.confirm = null; await refreshModelFiles(); S.engines = await api('/api/engines'); toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render(); }
     catch (e) { S.confirm = null; render(); fail(e); }
   },
   mfReveal: async (eid) => { try { const r = await api(`/api/model-files/${eid}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },

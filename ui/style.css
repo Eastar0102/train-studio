@@ -294,7 +294,7 @@ table.kv td { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wr
 @media (max-width: 760px) { .presets { grid-template-columns: 1fr; } }
 
 /* first-run setup: a checklist of lamps, then two ways to get GPT-SoVITS */
-.checks { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; align-items: baseline; }
+.checks.lamps { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; align-items: baseline; }
 .chk { display: contents; }
 .chk .pill { font-size: 13px; font-weight: 600; color: var(--ink); }
 .setup-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
@@ -306,7 +306,7 @@ table.kv td { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wr
 .warnnote { flex-direction: column; background: var(--panel); border: 1px solid var(--line2); }
 .setup-run { display: flex; flex-direction: column; gap: 10px; }
 .setup-run .row { align-items: center; gap: 12px; }
-@media (max-width: 760px) { .checks { grid-template-columns: 1fr; gap: 2px; } .chk .small { margin-bottom: 8px; } }
+@media (max-width: 760px) { .checks.lamps { grid-template-columns: 1fr; gap: 2px; } .chk .small { margin-bottom: 8px; } }
 
 /* recording cleanup options on the preparation card */
 .cleanbox { display: flex; flex-direction: column; gap: 8px; }
@@ -352,3 +352,6 @@ table.kv.sttex th { width: auto; }
 .enggroup { display: flex; flex-direction: column; gap: 8px; }
 .enggroup + .enggroup { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
 .enggroup h3 { margin: 0; }
+.parts { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.part { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg, #fff); }
+.part .num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; }

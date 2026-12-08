@@ -57,7 +57,7 @@ function setupCard(where) {
   if (where === 'home' && !todo && !st.job) return '';
   const rows = st.checks.map((c) => `<div class="chk"><span class="pill ${LAMP[c.state]}">${esc(c.title)}</span><span class="small">${esc(c.detail)}</span></div>`).join('');
   return `<section class="card setup"><h2>${todo ? '시작하기 전에 준비할 게 하나 있어요' : '이 PC 준비 상태'}</h2>
-    <div class="checks">${rows}</div>${todo || st.job ? gsvSetup() : ''}</section>`;
+    <div class="checks lamps">${rows}</div>${todo || st.job ? gsvSetup() : ''}</section>`;
 }
 function gsvSetup() {
   const st = S.setup, j = st.job;
@@ -87,43 +87,87 @@ function gsvSetup() {
 }
 
 // ------------------------------------------------------------------ model files for engines not connected yet
+// one engine's downloaded model files: progress, confirm before download or delete, state.
+// live: the engine is connected (otherwise the files are only kept for a later update)
+const gbOf = (mb) => `${(mb / 1024).toFixed(2)}GB`;
+function mfileBody(f, live) {
+  const j = f.job;
+  if (j) {
+    const pct = Math.floor(j.pct || 0);
+    return `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>${j.status === 'queued' ? '순서 기다리는 중' : `받는 중 ${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
+      <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(f.name)} 받는 중"><i style="width:${pct}%"></i></div>
+      <div class="row" style="justify-content:space-between"><span class="small">멈추거나 앱을 닫아도 받은 부분은 남아서 다음에 이어 받아요.</span>
+        <button class="btn sm" data-act="mfStop" data-arg="${j.id}">멈추기</button></div></div>`;
+  }
+  if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfdel') {
+    return `<div class="note warnnote"><span>받아 둔 ${esc(f.name)} 파일(${gbOf(f.size_mb)})을 지울까요? 되돌릴 수 없고, 다시 쓰려면 처음부터 받아야 해요.${live ? ' 지우면 이 모델로 학습하거나 말할 수 없어요.' : ''}</span>
+      <span class="row"><button class="btn sm danger" data-act="mfDelete" data-arg="${f.id}">지우기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfget') {
+    return `<div class="note warnnote"><span><b>${esc(f.repo)}</b>에서 약 <b>${f.gb}GB</b>를 <b class="path">${esc(f.folder)}</b>에 받아요. ${esc(f.about)}
+      라이선스는 <b>${esc(f.license)}</b>예요.${f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}
+      ${live ? '' : '지금은 받아 두기만 하고, 학습과 말하기는 다음 업데이트에서 연결해요.'}</span>
+      <span class="row"><button class="btn primary sm" data-act="mfGet" data-arg="${f.id}">받기 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  if (f.state === 'ready') {
+    return `<div class="row"><span class="pill ok">받아 둠 · ${gbOf(f.size_mb)}</span><span class="small">파일 ${f.files.length}개</span>
+      <span style="flex:1"></span><button class="btn ghost sm" data-act="mfReveal" data-arg="${f.id}">폴더 열기</button>
+      <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
+  }
+  if (f.state === 'partial') {
+    return `<div class="row"><span class="pill warn">받다 멈춤 · ${gbOf(f.size_mb)}</span>
+      <span style="flex:1"></span><button class="btn sm primary" data-act="mfGet" data-arg="${f.id}">이어 받기</button>
+      <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
+  }
+  return `<div class="row"><span class="small">아직 받지 않았어요</span><span style="flex:1"></span>
+    <button class="btn sm ${live ? 'primary' : ''}" data-act="mfAsk" data-arg="${f.id}">내려받기 (약 ${f.gb}GB)</button></div>`;
+}
+
+// one engine's own Python environment (its packages): install, progress, remove
+function envBody(v) {
+  const j = v.job;
+  if (j) {
+    const pct = Math.floor(j.pct || 0);
+    return `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>${j.status === 'queued' ? '순서 기다리는 중' : `설치하는 중 ${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
+      <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(v.name)} 설치하는 중"><i style="width:${pct}%"></i></div>
+      <div class="row" style="justify-content:space-between"><span class="small">멈춰도 받은 부분은 남아서 다음에 이어서 설치해요.</span>
+        <button class="btn sm" data-act="envStop" data-arg="${j.id}">멈추기</button></div></div>`;
+  }
+  if (S.confirm && S.confirm.id === v.id && S.confirm.what === 'envdel') {
+    return `<div class="note warnnote"><span>${esc(v.name)}를 지울까요? 다시 쓰려면 처음부터 설치해야 해요. 학습한 모델은 지워지지 않아요.</span>
+      <span class="row"><button class="btn sm danger" data-act="envDelete" data-arg="${v.id}">지우기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  if (S.confirm && S.confirm.id === v.id && S.confirm.what === 'envget') {
+    return `<div class="note warnnote"><span>이 모델만 쓰는 파이썬 환경을 <b class="path">${esc(v.folder)}</b>에 만들고 약 <b>${v.gb}GB</b>를 받아서 설치해요
+      (${v.packages.map(esc).join(', ')}). 앱이나 다른 모델의 환경은 건드리지 않아요. 인터넷 속도에 따라 10~30분 걸려요.</span>
+      <span class="row"><button class="btn primary sm" data-act="envGet" data-arg="${v.id}">설치 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  if (v.state === 'ready') {
+    return `<div class="row"><span class="pill ok">설치됨</span><span style="flex:1"></span>
+      <button class="btn ghost sm" style="color:var(--bad)" data-act="envAskDelete" data-arg="${v.id}">지우기</button></div>`;
+  }
+  return `<div class="row"><span class="small">${v.state === 'partial' ? '설치하다 멈췄어요' : '아직 설치하지 않았어요'}</span><span style="flex:1"></span>
+    <button class="btn sm primary" data-act="envAsk" data-arg="${v.id}">${v.state === 'partial' ? '이어서 설치' : `설치 (약 ${v.gb}GB)`}</button></div>`;
+}
+
+// what a connected engine needs on this PC (docs/ENGINES.md ① and ②), each with its own button
+function partsBox(e) {
+  const f = e.files && (S.mfiles || []).find((x) => x.id === e.files);
+  const v = e.env && (S.envs || []).find((x) => x.id === e.env);
+  const part = (n, title, sub, body) => `<div class="part"><div class="row" style="gap:8px"><span class="num">${n}</span><b>${title}</b><span class="small">${sub}</span></div>${body}</div>`;
+  let n = 0;
+  return `<div class="parts">${f ? part(++n, '모델 파일', `${esc(f.repo)} · ${esc(f.license)}`, mfileBody(f, true)) : ''}
+    ${v ? part(++n, '실행 도구', '이 모델 전용 파이썬 환경', envBody(v)) : ''}</div>`;
+}
+
 function modelFilesCard() {
-  const list = S.mfiles || [];
+  const list = (S.mfiles || []).filter((f) => (engineById(f.id) || {}).planned);
   if (!list.length) return '';
   const rows = list.map((f) => {
-    const j = f.job;
-    const gb = (mb) => `${(mb / 1024).toFixed(2)}GB`;
     const lic = `<span class="pill ${f.commercial ? 'ok' : 'warn'}" title="${esc(f.license)}">${f.commercial ? '상업 이용 가능' : '비상업용'}</span>`;
-    let body;
-    if (j) {
-      const pct = Math.floor(j.pct || 0);
-      body = `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>${j.status === 'queued' ? '순서 기다리는 중' : `받는 중 ${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
-        <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(f.name)} 받는 중"><i style="width:${pct}%"></i></div>
-        <div class="row" style="justify-content:space-between"><span class="small">멈추거나 앱을 닫아도 받은 부분은 남아서 다음에 이어 받아요.</span>
-          <button class="btn sm" data-act="mfStop" data-arg="${j.id}">멈추기</button></div></div>`;
-    } else if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfdel') {
-      body = `<div class="note warnnote"><span>받아 둔 ${esc(f.name)} 파일(${gb(f.size_mb)})을 지울까요? 되돌릴 수 없고, 다시 쓰려면 처음부터 받아야 해요.</span>
-        <span class="row"><button class="btn sm danger" data-act="mfDelete" data-arg="${f.id}">지우기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
-    } else if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfget') {
-      body = `<div class="note warnnote"><span><b>${esc(f.repo)}</b>에서 약 <b>${f.gb}GB</b>를 <b class="path">${esc(f.folder)}</b>에 받아요. ${esc(f.about)}
-        라이선스는 <b>${esc(f.license)}</b>예요.${f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}
-        지금은 받아 두기만 하고, 학습과 말하기는 다음 업데이트에서 연결해요.</span>
-        <span class="row"><button class="btn primary sm" data-act="mfGet" data-arg="${f.id}">받기 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
-    } else if (f.state === 'ready') {
-      body = `<div class="row"><span class="pill ok">받아 둠 · ${gb(f.size_mb)}</span><span class="small">파일 ${f.files.length}개</span>
-        <span style="flex:1"></span><button class="btn ghost sm" data-act="mfReveal" data-arg="${f.id}">폴더 열기</button>
-        <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
-    } else if (f.state === 'partial') {
-      body = `<div class="row"><span class="pill warn">받다 멈춤 · ${gb(f.size_mb)}</span>
-        <span style="flex:1"></span><button class="btn sm primary" data-act="mfGet" data-arg="${f.id}">이어 받기</button>
-        <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
-    } else {
-      body = `<div class="row"><span class="small">아직 받지 않았어요</span><span style="flex:1"></span>
-        <button class="btn sm" data-act="mfAsk" data-arg="${f.id}">내려받기 (약 ${f.gb}GB)</button></div>`;
-    }
     const e = engineById(f.id) || {};
     return `<div class="mfile" id="mf-${f.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(f.name)}</b><span class="tag">${(e.kind || 'tts').toUpperCase()}</span>${lic}</div>
-      ${e.desc ? `<span class="small">${esc(e.desc)}</span>` : ''}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span>${body}</div>`;
+      ${e.desc ? `<span class="small">${esc(e.desc)}</span>` : ''}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span>${mfileBody(f, false)}</div>`;
   }).join('');
   const total = list.reduce((a, f) => a + (f.size_mb || 0), 0);
   return `<section class="card" id="set-soon"><h2>곧 연결할 모델</h2>
@@ -142,11 +186,13 @@ function engineRow(e) {
     const j = S.stt.install, busy = j && ['queued', 'running'].includes(j.status);
     pill = ['warn', busy ? '설치 중' : '학습 도구 필요'];
     action = busy ? '' : '<button class="btn ghost sm" data-act="sttInstall">학습 도구 설치</button>';
-  } else if (!e.ready) pill = ['', '준비 안 됨'];
+  } else if (!e.ready && (e.files || e.env)) pill = ['warn', '준비 필요'];
+  else if (!e.ready) pill = ['', '준비 안 됨'];
   return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column;gap:4px">
       <span class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(e.name)}</b>${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
       <span class="small">${esc(e.desc)}</span>
-      <span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span></span>
+      <span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span>
+      ${e.files || e.env ? partsBox(e) : ''}</span>
     ${action}<span class="pill ${pill[0]}">${pill[1]}</span></div>`;
 }
 

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import advice, audio, config, setup, stt, weights
+from . import envs
 from . import model_files as engine_files   # (model_files() below lists a trained model's weights)
 from .engines import ENGINES, missing_packages
 from .jobs import manager
@@ -502,6 +503,7 @@ def tidy_model(mid: str):
             if m.get("kind") == "stt" and inside(d, c["path"]):
                 shutil.rmtree(Path(c["path"]).with_suffix(""), ignore_errors=True)   # the LoRA adapter
     shutil.rmtree(d / "gsv", ignore_errors=True)   # training-time copies and features
+    shutil.rmtree(d / "xtts_run", ignore_errors=True)
     if m.get("kind") == "stt":
         (d / "state.pt").unlink(missing_ok=True)   # only needed to carry on a stopped training
     m["checkpoints"] = kept
@@ -701,16 +703,17 @@ def submit_training(eng, d, m, base):
         mm["checkpoints"] = job.checkpoints
         if mm.get("kind") == "stt" and job.status == "done" and job.result:
             mm["stt"] = {k: job.result.get(k) for k in ("best", "base_cer", "cer", "history", "examples", "test_checked")}
-            mm["preferred"] = job.result.get("best")
+        if job.status == "done" and (job.result or {}).get("best") and any(c["name"] == job.result["best"] for c in job.checkpoints):
+            mm["preferred"] = job.result["best"]
         mm["report"] = build_report(job, mm, d)
         write_json(d / "model.json", mm)
-        if job.status == "done" and m["engine"] in ("gpt_sovits", "demo"):
+        if job.status == "done" and eng.kind == "tts":
             start_evaluation(mid)
 
     m["status"] = "training"
     write_json(d / "model.json", m)
     job = manager.submit("train", f"학습: {m['name']}", spec["args"], meta={"model_id": mid, "engine": m["engine"]},
-                         on_done=done, before=lambda: (stt.release(), eng.before_train()),
+                         on_done=done, before=lambda: (stt.release(), *[e.before_train() for e in ENGINES.values()]),
                          cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
     m["job_id"] = job.id
     write_json(d / "model.json", m)
@@ -808,10 +811,11 @@ def start_evaluation(mid):
         return None
     eng = ENGINES[m["engine"]]
     env = {"STUDIO_URL": SELF_URL}
-    if m["engine"] == "gpt_sovits":
-        st = config.load_settings()
-        root = eng._root(st)
-        env.update(GSV_ROOT=str(root), GSV_PYTHON=eng._python(st, root))
+    st = config.load_settings()
+    gsv = ENGINES["gpt_sovits"]
+    if gsv.status(st)["ready"]:
+        root = gsv._root(st)
+        env.update(GSV_ROOT=str(root), GSV_PYTHON=gsv._python(st, root))
 
     def done(job):
         mm = read_json(d / "model.json")
@@ -1072,13 +1076,58 @@ def stt_install():
     miss = missing_packages()
     if not miss:
         err(400, "이미 설치돼 있어요.")
-    running = [j for j in manager.list() if j["kind"] == "install" and j["status"] in ("queued", "running")]
+    running = [j for j in manager.list() if j["kind"] == "install" and not j["meta"].get("engine")
+               and j["status"] in ("queued", "running")]
     if running:
         return running[0]
     req = [line.split("#")[0].strip() for line in (config.ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
     pins = [r for r in req if r and any(r.lower().startswith(n) for n in miss)] or miss
     return manager.submit("install", "받아쓰기 학습 도구 설치", ["-m", "pip", "install", "--disable-pip-version-check", *pins],
                           meta={"packages": pins}).public()
+
+
+# ------------------------------------------------------------------ a connected model's own Python environment
+def _env_job(eid):
+    return next((j for j in manager.list() if j["kind"] == "install" and j["meta"].get("engine") == eid
+                 and j["status"] in ("queued", "running", "paused")), None)
+
+
+@app.get("/api/envs")
+def list_envs():
+    return [{**envs.public(eid), "job": _env_job(eid)} for eid in envs.SPECS]
+
+
+@app.post("/api/envs/{eid}/install")
+def install_env(eid: str):
+    """Make (or finish making) one model's Python environment. Downloads its pinned packages."""
+    if eid not in envs.SPECS:
+        err(404, "설치할 수 있는 실행 도구가 아니에요")
+    running = _env_job(eid)
+    if running:
+        return running
+    if envs.state(eid) == "ready":
+        err(400, "이미 설치돼 있어요.")
+    need = envs.SPECS[eid]["gb"]
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if free < need + 1:
+        err(400, f"저장 공간이 부족해요. {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+    return manager.submit("install", f"실행 도구 설치: {envs.SPECS[eid]['name']}", ["-m", "server.workers.env_install", eid],
+                          meta={"engine": eid}).public()
+
+
+@app.delete("/api/envs/{eid}")
+def remove_env(eid: str):
+    if eid not in envs.SPECS:
+        err(404, "설치할 수 있는 실행 도구가 아니에요")
+    if _env_job(eid):
+        err(409, "설치하는 중이에요. 먼저 멈춘 뒤에 지워 주세요.")
+    for e in ENGINES.values():
+        if e.env == eid:
+            e.before_train()   # its speaking process holds files in the folder
+    d = envs.folder(eid)
+    mb = round(sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) / 1024 ** 2) if d.exists() else 0
+    shutil.rmtree(d, ignore_errors=True)
+    return {"ok": True, "freed_mb": mb}
 
 
 def _stt_model(mid):

@@ -122,6 +122,8 @@ function step1() {
   return `<div class="row"><div class="col-main">
     <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
       <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
+      ${S.model !== CUSTOM && e && !e.ready && (e.files || e.env) ? `<div class="panel"><h3>${esc(e.name)}을(를) 쓰려면 이 PC에 두 가지를 받아야 해요</h3>
+        <p class="small" style="margin:0">한 번만 하면 돼요. 받는 동안 다른 일을 해도 되고, 멈췄다가 이어서 받을 수 있어요.</p>${partsBox(e)}</div>` : ''}
       ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => {
         const f = (S.mfiles || []).find((x) => x.id === e.id);
         const st = !f ? '' : f.job ? `<span class="pill run">받는 중 ${Math.floor(f.job.pct || 0)}%</span>` : f.state === 'ready' ? '<span class="pill ok">파일 받아 둠</span>' : `<button class="btn ghost sm" data-act="mfGoto" data-arg="${e.id}">파일 미리 받기</button>`;
