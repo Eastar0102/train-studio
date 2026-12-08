@@ -67,3 +67,23 @@ def test_real_configs_have_every_key_we_set(tmp_path):
     for k in ("seed", "precision", "batch_size", "epochs"):
         assert k in real_s1["train"]
     assert "lr" in real_s1["optimizer"] and s1["optimizer"]["lr"] == 0.02
+
+
+def test_gpt_progress_moves_within_epochs_and_a_slowdown_is_reported(capsys):
+    from server.workers.gsv_train import ALLOC_CONF, GptWatch, Runner
+    assert "garbage_collection_threshold" in ALLOC_CONF
+    r = Runner("root", "py", {})
+    now = [0.0]
+    w = GptWatch(r, 15, clock=lambda: now[0])
+    bar = "Epoch {e}: {p}%|###| {i}/53 [00:10<00:20, v_num=0, total_loss_step=1800.0, top_3_acc_step=0.40]"
+    for e, minutes in enumerate([0.5, 0.5, 0.6, 4.0, 4.5]):   # epochs 0-2 quick, then four times slower
+        for i in (10, 40, 53):
+            assert w.line(bar.format(e=e, p=i * 100 // 53, i=i))
+            now[0] += minutes * 60 / 3
+            if e == 1 and i == 10:
+                assert abs(w.pos - (1 + 10 / 53)) < 1e-9 and r.note == ""   # the bar moves inside an epoch
+    assert w.line(bar.format(e=5, p=1, i=1))
+    assert "느려졌어요" in r.note
+    out = capsys.readouterr().out
+    assert out.count("0.5분에서 4.0분으로") == 1 and "GPT 1/15회: 오차 1800.0, 정확도 40.0%" in out
+    assert not w.line("Validation DataLoader 0: 100%")

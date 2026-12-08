@@ -39,14 +39,23 @@ def fail(msg):
     sys.exit(1)
 
 
+# PyTorch keeps freed GPU memory for reuse. With clips of different lengths that cache keeps growing, and
+# once it passes the card's real memory Windows quietly moves the rest into system RAM: nothing fails,
+# every step just gets many times slower. Hand cached memory back before the card is full instead.
+ALLOC_CONF = "garbage_collection_threshold:0.75,max_split_size_mb:256"
+
+
 class Runner:
     def __init__(self, root, py, env):
         self.root, self.py, self.env = root, py, env
+        self.note = ""   # shown after the stage name, e.g. a warning that training slowed down
 
     def run(self, script, extra_env=None, args=(), lo=0, hi=100, stage="", watch=None, on_line=None):
         """Run one GPT-SoVITS script; map its progress (0..1 from watch) onto lo..hi."""
         emit(type="progress", pct=lo, stage=stage)
         env = dict(self.env, **(extra_env or {}))
+        env.setdefault("PYTORCH_CUDA_ALLOC_CONF", ALLOC_CONF)
+        self.note = ""
         cmd = [self.py, "-s", script, *args]
         print("$ " + " ".join(cmd), flush=True)
         p = subprocess.Popen(
@@ -62,8 +71,8 @@ class Runner:
                 if watch:
                     f = max(0.0, min(1.0, watch()))
                     pct = lo + (hi - lo) * f
-                    if abs(pct - last) >= 0.1:
-                        emit(type="progress", pct=round(pct, 2), stage=stage)
+                    if abs(pct - last) >= 0.1 or self.note:
+                        emit(type="progress", pct=round(pct, 2), stage=stage + self.note)
                         last = pct
 
         t = threading.Thread(target=ticker, daemon=True)
@@ -85,6 +94,59 @@ class Runner:
                 fail("그래픽카드 메모리가 부족해요. 다른 프로그램을 닫거나 고급 설정에서 반복 횟수를 줄여 보세요.")
             fail(f"{stage} 단계에서 멈췄어요. '자세한 기록 보기'에서 원인을 확인해 주세요.")
         emit(type="progress", pct=hi, stage=stage)
+
+
+class GptWatch:
+    """Reads GPT-SoVITS's GPT trainer output (lightning progress bars): per-epoch loss and accuracy lines,
+    charts, how far into the stage it is, and a warning when epochs suddenly take much longer, which on a
+    full graphics card means memory has spilled into system RAM."""
+    SLOW, SLOW_MIN_SEC = 3, 120
+
+    def __init__(self, runner, epochs, clock=time.time):
+        self.r, self.epochs, self.clock = runner, epochs, clock
+        self.epoch, self.pos, self.key, self.vals = 0, 0.0, None, []
+        self.began, self.times, self.warned = None, [], False
+
+    def _report(self):
+        v = self.vals
+        print(f"GPT {self.epoch + 1}/{self.epochs}회: 오차 {sum(x[0] for x in v) / len(v):.1f}, "
+              f"정확도 {100 * sum(x[1] for x in v) / len(v):.1f}%", flush=True)
+        self.vals = []
+
+    def line(self, line):
+        m = re.search(r"Epoch (\d+):\s+\d+%.*?\|\s*(\d+)/(\d+)", line)
+        if not m:
+            return False
+        e, i, per = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        now = self.clock()
+        if e > self.epoch:                       # lightning counts from 0: a new epoch began
+            if self.began is not None:
+                self.times.append(now - self.began)
+                t = self.times
+                if len(t) >= 2 and t[-1] > self.SLOW * min(t) and t[-1] > self.SLOW_MIN_SEC and not self.warned:
+                    self.warned = True
+                    self.r.note = " · 그래픽카드 메모리가 꽉 차서 느려졌어요"
+                    print(f"GPT 한 회가 {min(t) / 60:.1f}분에서 {t[-1] / 60:.1f}분으로 느려졌어요. 그래픽카드 메모리가 꽉 차서 "
+                          "일부를 시스템 메모리로 옮겨 쓰는 것 같아요. 다른 프로그램을 닫거나, 지금까지 저장된 중간 결과를 써 보세요.",
+                          flush=True)
+            if self.vals:
+                self._report()
+        if self.began is None or e > self.epoch:
+            self.began = now
+        self.epoch = max(self.epoch, e)
+        self.pos = max(self.pos, e + i / max(1, per))   # the bar moves within an epoch too
+        loss = re.search(r"total_loss_step=([\d.e+-]+)", line)
+        acc = re.search(r"top_3_acc_step=([\d.e+-]+)", line)
+        if loss and acc and (e, i) != self.key:
+            self.key = (e, i)
+            lv, av = float(loss.group(1)), float(acc.group(1))
+            self.vals.append((lv, av))
+            emit(type="metric", x=e * per + i, values={"gpt_loss": round(lv, 2), "gpt_acc": round(av, 4)})
+        return True   # progress-bar redraws would flood the log
+
+    def finish(self):
+        if self.vals:
+            self._report()
 
 
 def free_vram_gb():
@@ -345,29 +407,8 @@ def main(model_dir, manifest, epochs):
     emit(type="info", data={"lr_gpt": s1["optimizer"]["lr"]})
     s1_cfg = work / "s1.yaml"
     s1_cfg.write_text(yaml.dump(s1, default_flow_style=False, allow_unicode=True), encoding="utf-8")
-    s1_epoch = [0]
-    s1_seen = {"key": None, "epoch_vals": []}
-
-    def s1_line(line):
-        m = re.search(r"Epoch (\d+):\s+\d+%.*?\|\s*(\d+)/(\d+)", line)
-        if not m:
-            return False
-        e, i, per = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if e > s1_epoch[0] and s1_seen["epoch_vals"]:   # lightning counts from 0: a new epoch began
-            v = s1_seen["epoch_vals"]
-            print(f"GPT {s1_epoch[0] + 1}/{s1_epochs}회: 오차 {sum(x[0] for x in v) / len(v):.1f}, "
-                  f"정확도 {100 * sum(x[1] for x in v) / len(v):.1f}%", flush=True)
-            s1_seen["epoch_vals"] = []
-        s1_epoch[0] = max(s1_epoch[0], e)
-        loss = re.search(r"total_loss_step=([\d.e+-]+)", line)
-        acc = re.search(r"top_3_acc_step=([\d.e+-]+)", line)
-        key = (e, i)
-        if loss and acc and key != s1_seen["key"]:
-            s1_seen["key"] = key
-            lv, av = float(loss.group(1)), float(acc.group(1))
-            s1_seen["epoch_vals"].append((lv, av))
-            emit(type="metric", x=e * per + i, values={"gpt_loss": round(lv, 2), "gpt_acc": round(av, 4)})
-        return True   # progress-bar redraws would flood the log
+    watch = GptWatch(r, s1_epochs)
+    s1_line = watch.line
 
     def s1_progress():
         for p in new_files(gpt_dir, "*.ckpt"):
@@ -375,15 +416,12 @@ def main(model_dir, manifest, epochs):
             e = int(m.group(1)) if m else s1_epochs
             name = "최종" if e >= s1_epochs else f"말투 {e}/{s1_epochs}회"
             checkpoint(name, 62 + 37 * e / s1_epochs, sov_final, p)
-        return s1_epoch[0] / s1_epochs
+        return watch.pos / s1_epochs
 
     r.run("GPT_SoVITS/s1_train.py", args=("--config_file", str(s1_cfg)), lo=62, hi=99,
           stage="말투 익히기 (GPT)", watch=s1_progress, on_line=s1_line)
     s1_progress()
-    if s1_seen["epoch_vals"]:
-        v = s1_seen["epoch_vals"]
-        print(f"GPT {s1_epoch[0] + 1}/{s1_epochs}회: 오차 {sum(x[0] for x in v) / len(v):.1f}, "
-              f"정확도 {100 * sum(x[1] for x in v) / len(v):.1f}%", flush=True)
+    watch.finish()
     if not list(gpt_dir.glob("*.ckpt")):
         fail("GPT 학습 결과 파일이 만들어지지 않았어요.")
 
