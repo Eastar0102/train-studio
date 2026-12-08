@@ -68,6 +68,15 @@ def test_download_resumes_and_unpacks(tmp_path):
 
 def test_setup_endpoints(server, tmp_path):
     import requests
+    before = requests.get(f"{server}/api/settings").json()
+    try:
+        _check_setup_endpoints(server, tmp_path)
+    finally:   # the server is shared by other tests: put the GPT-SoVITS folder back
+        requests.put(f"{server}/api/settings", json={"engines": before["engines"]})
+
+
+def _check_setup_endpoints(server, tmp_path):
+    import requests
     st = requests.get(f"{server}/api/setup").json()
     assert {c["id"] for c in st["checks"]} >= {"gpu", "disk", "gpt_sovits", "whisper"}
     assert st["package"]["url"].startswith("https://huggingface.co/lj1995/GPT-SoVITS-windows-package/")

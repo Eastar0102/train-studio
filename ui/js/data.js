@@ -1,0 +1,81 @@
+'use strict';
+/* 학습 스튜디오 UI · Loading from the server and polling running jobs. */
+
+// ------------------------------------------------------------------ data
+async function loadAll() {
+  const [engines, datasets, models, settings] = await Promise.all([
+    api('/api/engines'), api('/api/datasets'), api('/api/models'), api('/api/settings'),
+  ]);
+  Object.assign(S, { engines, datasets, models, settings });
+  S.setup = await api('/api/setup').catch(() => S.setup);
+  // first run with nothing usable yet: start on the page that says what to set up
+  if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
+  S.booted = true;
+  if (!S.model) {
+    const ready = engines.find((e) => e.ready && e.id !== 'demo');
+    S.model = (ready || engineById('demo') || engines[0]).id;
+  }
+  for (const d of datasets) if (d.status === 'preparing' && d.prepare_job) S.prepJobs[d.id] = { id: d.prepare_job };
+  // a training still running (the window was reloaded): show its progress again
+  const running = models.find((m) => m.status === 'training' && m.job_id);
+  if (running && !S.trainJob) {
+    const job = await api(`/api/jobs/${running.job_id}`).catch(() => null);
+    if (job && ['queued', 'running', 'paused'].includes(job.status)) Object.assign(S, { trainJob: job, step: 3, model: running.engine });
+  }
+}
+async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
+async function refreshModels() { S.models = await api('/api/models'); }
+async function loadClips(dsId) { S.clips[dsId] = await api(`/api/datasets/${dsId}/clips`); }
+
+async function pollJobs() {
+  let changed = false;
+  for (const [dsId, j] of Object.entries(S.prepJobs)) {
+    const job = await api(`/api/jobs/${j.id}`).catch(() => null);
+    if (!job) { delete S.prepJobs[dsId]; changed = true; continue; }
+    S.prepJobs[dsId] = job;
+    changed = true;
+    if (['done', 'failed', 'canceled'].includes(job.status)) {
+      delete S.prepJobs[dsId];
+      await refreshDatasets();
+      if (job.status === 'done') { await loadClips(dsId); toast('정리가 끝났어요. 노란색 표시만 확인해 주세요.'); }
+      else toast(job.error || '정리하지 못했어요');
+    }
+  }
+  if (S.trainJob && ['queued', 'running', 'paused'].includes(S.trainJob.status)) {
+    const job = await api(`/api/jobs/${S.trainJob.id}`).catch(() => null);
+    if (job) {
+      S.trainJob = job;
+      changed = true;
+      if (['done', 'failed', 'canceled'].includes(job.status)) {
+        await refreshModels();
+        // the server writes the report and starts the checkpoint check just after the job ends
+        setTimeout(async () => { await refreshModels().catch(() => {}); render(); }, 1500);
+      }
+    }
+  }
+  if (S.setup && S.setup.job) {
+    const was = S.setup.job;
+    S.setup = await api('/api/setup').catch(() => S.setup);
+    changed = true;
+    if (!S.setup.job) {
+      const job = await api(`/api/jobs/${was.id}`).catch(() => null);
+      await loadAll();
+      if (job && job.status === 'done') toast('GPT-SoVITS를 설치했어요. 이제 학습할 수 있어요.');
+      else if (job && job.status === 'failed') toast(job.error || '설치하지 못했어요');
+    }
+  }
+  for (const m of S.models) {
+    if (!m.eval_job) continue;
+    const job = await api(`/api/jobs/${m.eval_job}`).catch(() => null);
+    if (!job) continue;
+    S.evalJobs[m.id] = job;
+    changed = true;
+    if (['done', 'failed', 'canceled'].includes(job.status)) await refreshModels();
+  }
+  if (changed) render();
+}
+async function pollGpu() {
+  try { S.gpu = (await api('/api/system')).gpu; } catch (e) { S.gpu = null; }
+  const box = document.getElementById('gpu');
+  if (box) box.innerHTML = gpuBox();
+}

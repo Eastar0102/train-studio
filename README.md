@@ -5,6 +5,12 @@ An easy desktop app for training your own voice and language models. [English be
 
 > 상태: 초기 개발 중 (alpha). TTS 탭의 전체 흐름이 동작하고, 실제 모델 엔진은 하나씩 연결하고 있어요.
 
+![학습 중인 화면: 진행률, 단계, 중간 결과, 실시간 그래프](docs/screenshots/training.png)
+
+| 처음 실행하면 | 녹음 정리 결과 | 고급 설정 | 결과 확인과 추천 |
+|---|---|---|---|
+| [![처음 실행 안내](docs/screenshots/setup.png)](docs/screenshots/setup.png) | [![문장 확인](docs/screenshots/data.png)](docs/screenshots/data.png) | [![고급 설정](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![써보기와 추천](docs/screenshots/try.png)](docs/screenshots/try.png) |
+
 ---
 
 ## 왜 만들었나요?
@@ -15,8 +21,12 @@ An easy desktop app for training your own voice and language models. [English be
 ① 모델 · 데이터 고르기  →  ② 확인 · 정리  →  ③ 학습  →  ④ 써보기
 ```
 
-- **용어 대신 목적으로 고르기:** "LoRA rank" 대신 "빠른 복제 / 고품질 학습"으로 골라요. 전문 설정은 '고급' 안에 있어요.
+- **처음 실행 안내:** 그래픽카드, 저장 공간, 필요한 프로그램을 점검해요. GPT-SoVITS는 PC에서 찾아 연결하거나, 공식 패키지를 내려받아 바로 쓸 수 있게 풀어 줘요(끊기면 이어 받기).
+- **용어 대신 목적으로 고르기:** "LoRA rank" 대신 "빠른 복제 / 고품질 학습"으로 골라요.
+- **원하면 자세하게:** '고급 설정'에서 빠르게·보통·꼼꼼하게를 고르거나, 단계별 반복 횟수, 중간 결과 수, batch, fp16, 학습률, 시드를 직접 정해요. 칸마다 쉬운 설명이 있고, 비워 두면 자동이에요.
 - **데이터 정리 자동화:** 녹음 파일을 넣으면 문장 단위로 자르고 받아써요(faster-whisper). 잡음이 많거나 너무 짧은 문장도 표시해요.
+- **녹음 다듬기:** 방송이나 영상에서 가져온 녹음은 배경음악과 잡음을 빼고 목소리만 남기거나(BS-RoFormer), 방 울림을 줄인 뒤에 정리해요. GPT-SoVITS에 들어 있는 분리 모델을 써요.
+- **멈춰도 괜찮게:** 앱을 닫았거나 학습이 실패·중단돼도 '멈춘 곳부터 이어 하기'로 마지막 저장 지점부터 다시 해요. 학습 중에는 PC가 잠들지 않게 하고, 창을 닫으려 하면 한 번 물어봐요.
 - **PC에 맞춘 안내:** 그래픽카드를 감지해서, 이 PC에서 돌아가는 모델인지 미리 알려줘요.
 - **실패를 미리 막기:** 데이터가 부족하면 학습 전에 쉬운 말로 알려줘요.
 - **내 가중치 파일 불러오기:** 다른 곳에서 받은 모델 파일을 불러와 이어서 학습하거나 바로 써요. 모델 종류도 자동으로 알아내요.
@@ -31,7 +41,7 @@ An easy desktop app for training your own voice and language models. [English be
 | 탭 | 엔진 | 상태 |
 |---|---|---|
 | TTS | 데모 엔진 | ✅ 전체 흐름 동작 (실제 음성 대신 확인용 소리) |
-| TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 · 중간 결과 점검과 추천 · 이어서 학습 · 내보내기 |
+| TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 · 고급 설정 · 녹음 다듬기 · 멈춘 곳부터 이어 하기 · 점검과 추천 · 내보내기 |
 | TTS | F5-TTS · CosyVoice 2 · XTTS v2 | ⏳ 예정 |
 | STT | Whisper 파인튜닝 | ⏳ 예정 |
 | LLM | Unsloth 등 | ⏳ 예정 |
@@ -41,8 +51,8 @@ An easy desktop app for training your own voice and language models. [English be
 필요한 것: **Python 3.10~3.12**, (권장) NVIDIA 그래픽카드, (선택) ffmpeg
 
 1. 이 저장소를 받거나 `git clone` 해요.
-2. `install.bat`을 실행해요. 가상환경을 만들고 그래픽카드에 맞는 PyTorch와 필요한 패키지를 설치해요.
-3. `start.bat`을 실행하면 앱 창이 열려요.
+2. `start.bat`을 실행해요. 처음 한 번은 가상환경을 만들고 그래픽카드에 맞는 PyTorch와 필요한 패키지를 설치해요(`install.bat`). 그다음부터는 바로 앱 창이 열려요.
+3. 홈 화면의 안내를 따라 GPT-SoVITS를 연결하거나 내려받아요. 기다리는 동안 '데모 엔진'으로 흐름을 먼저 해 볼 수 있어요.
 
 직접 설치하려면:
 
@@ -59,7 +69,13 @@ python run.py --browser  # 웹 브라우저로 열기
 
 ### GPT-SoVITS 연결
 
-[GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)를 따로 설치한 뒤, 앱의 **설정 → GPT-SoVITS 연결**에 설치 폴더(`api_v2.py`가 있는 곳)를 지정하세요. 통합 패키지라면 안에 들어 있는 `runtime` 파이썬을 자동으로 써요. 지금은 **v2Pro** 기본 모델(`s2Gv2Pro.pth`, `s1v3.ckpt`)이 있는 설치를 지원해요.
+[GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS)가 필요해요. 앱의 홈이나 설정 화면에서 세 가지 중 하나를 고르면 돼요.
+
+- **설치된 폴더 찾기:** 드라이브 맨 위, 내 폴더(바탕 화면, 다운로드, 문서), 앱 옆 폴더에서 `api_v2.py`가 있는 GPT-SoVITS 폴더를 찾아요.
+- **직접 입력:** 설치 폴더 경로를 붙여 넣어요.
+- **내려받아 설치하기:** 공식 Windows 통합 패키지(`lj1995/GPT-SoVITS-windows-package`의 v2Pro, 약 7.7GB, RTX 50 시리즈는 전용 빌드)를 `data/engines`에 받아서 Windows에 들어 있는 `tar`로 풀어요. 풀고 나면 20GB 정도를 차지해요.
+
+통합 패키지라면 안에 들어 있는 `runtime` 파이썬을 자동으로 써요. 지금은 **v2Pro** 기본 모델(`s2Gv2Pro.pth`, `s1v3.ckpt`)이 있는 설치를 지원해요.
 
 학습 결과와 중간 파일은 모두 학습 스튜디오의 `data/models/<모델>` 안에 저장돼요. GPT-SoVITS 폴더의 파일이나 설정(`tts_infer.yaml` 등)은 건드리지 않아요.
 
@@ -85,8 +101,11 @@ python run.py --browser  # 웹 브라우저로 열기
 ① Pick model & data  →  ② Review & clean  →  ③ Train  →  ④ Try it
 ```
 
-- **Goal-based choices** instead of jargon; expert knobs live under "Advanced".
+- **First-run setup:** checks the GPU, disk and tools; finds GPT-SoVITS on the PC or downloads and unpacks the official package (resumable).
+- **Goal-based choices** instead of jargon, with an "Advanced" panel when you want it: presets, epochs per stage, number of intermediate saves, batch size, fp16, learning rates and seed, each explained in plain words; empty means automatic.
 - **Automatic data prep:** drop in recordings and they are split into sentences and transcribed with faster-whisper; noisy, clipped or too-short clips are flagged.
+- **Recording cleanup:** optionally keep only the voice (BS-RoFormer) and remove room echo before preparing, using the separation models that ship with GPT-SoVITS.
+- **Stop-safe training:** a stopped, failed or interrupted run carries on from its last save. The PC is kept awake while training, and closing the window asks first.
 - **Hardware-aware:** detects your GPU and tells you which models will fit.
 - **Bring your own weights:** import `.safetensors` / `.pth` / `.ckpt` files, with the model family auto-detected. Pickle-based files are only opened with `torch.load(weights_only=True)`; anything that is not plain tensors is refused.
 - **Background jobs** with progress, ETA, pause/resume/cancel and listenable checkpoints.
@@ -100,7 +119,7 @@ Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2
 
 ### Install (Windows)
 
-Requires Python 3.10–3.12; an NVIDIA GPU is recommended. Run `install.bat`, then `start.bat`. For a manual setup, see the commands in the Korean section above. `python run.py --browser` opens the UI in your web browser instead of a window.
+Requires Python 3.10–3.12; an NVIDIA GPU is recommended. Run `start.bat` (it runs `install.bat` the first time), then follow the setup card on the home screen to connect or download GPT-SoVITS. For a manual setup, see the commands in the Korean section above. `python run.py --browser` opens the UI in your web browser instead of a window.
 
 ### Architecture
 
@@ -108,11 +127,13 @@ Requires Python 3.10–3.12; an NVIDIA GPU is recommended. Run `install.bat`, th
 run.py                 FastAPI server + pywebview window
 server/app.py          HTTP API
 server/jobs.py         job queue: one worker subprocess at a time, pause/resume/cancel
-server/workers/        workers: prep (split + transcribe), demo_train, gsv_train, evaluate
-server/engines.py      TTS engines (demo, GPT-SoVITS, planned)
+server/setup.py        first-run checks, finding GPT-SoVITS
+server/workers/        workers: prep (clean + split + transcribe), uvr_clean, demo_train, gsv_train,
+                       gsv_download, evaluate
+server/engines.py      TTS engines (demo, GPT-SoVITS, planned) and their training options
 server/advice.py       checkpoint scores + curves -> recommendation
 server/weights.py      safe weight loading + model family detection
-ui/                    plain HTML/CSS/JS, no build step
+ui/                    plain HTML/CSS/JS, no build step (ui/js/*.js load in order, one shared scope)
 tests/                 pytest; runs the real server with the demo engine (python -m pytest tests)
 ```
 

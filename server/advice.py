@@ -140,7 +140,8 @@ def recommend(ev, model, engine_info):
     minutes = (model.get("train_sec") or 0) / 60
     rec = engine_info.get("rec_min") or 0
     if rec and minutes < rec:
-        notes.append(f"학습 데이터가 {minutes:.0f}분으로 권장({rec}분)보다 적어요. 반복을 늘리는 것보다 녹음을 더 넣는 게 효과가 커요.")
+        have = f"{minutes:.0f}분으로" if minutes >= 1 else f"{minutes * 60:.0f}초로"
+        notes.append(f"학습 데이터가 {have} 권장({rec}분)보다 적어요. 반복을 늘리는 것보다 녹음을 더 넣는 게 효과가 커요.")
     if best["cer"] > 0.15:
         notes.append(f"발음 오류가 아직 {best['cer'] * 100:.0f}%예요. 2단계에서 받아쓴 문장이 실제 말과 맞는지 확인해 보세요.")
     notes.append(f"테스트 문장 {len(ev.get('sentences', []))}개로 잰 값이라 참고용이에요. 추천 결과와 마지막 결과를 직접 들어 비교해 보세요.")

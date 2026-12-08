@@ -9,6 +9,13 @@
 <body>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js"></script>
+<!-- plain scripts sharing one scope, in order; no build step -->
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/actions.js"></script>
+<script src="js/tts-steps.js"></script>
+<script src="js/tts-results.js"></script>
+<script src="js/pages.js"></script>
+<script src="js/main.js"></script>
 </body>
 </html>
