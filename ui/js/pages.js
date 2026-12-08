@@ -11,8 +11,8 @@ function modelsPage() {
   const total = S.models.reduce((a, m) => a + (m.size_mb || 0), 0);
   const rows = S.models.map((m) => {
     const st = { ready: ['ok', '사용 가능'], training: ['run', '학습 중'], failed: ['bad', '실패'], canceled: ['', '중단됨'], interrupted: ['warn', '중간에 꺼짐'] }[m.status] || ['', m.status];
-    const stt = kindOf(m) === 'stt';
-    const src = stt ? '받아쓰기 (STT)' : { train: '학습한 모델', clone: '빠른 복제', imported: '불러온 가중치' }[m.source] || m.source;
+    const stt = kindOf(m) === 'stt', llm = kindOf(m) === 'llm';
+    const src = stt ? '받아쓰기 (STT)' : llm ? '대화 모델 (LLM)' : { train: '학습한 모델', clone: '빠른 복제', imported: '불러온 가중치' }[m.source] || m.source;
     const cks = (m.checkpoints || []).length;
     const keepN = new Set([m.preferred || (m.checkpoints || []).slice(-1).map((c) => c.name)[0], ((m.evaluation || {}).advice || {}).best].filter(Boolean)).size;
     const canTidy = m.status === 'ready' && cks > keepN;
@@ -32,12 +32,12 @@ function modelsPage() {
       tail = `<span class="pill ${st[0]}">${st[1]}</span>
       ${m.status === 'training' && m.job_id ? `<button class="btn sm" data-act="watch" data-arg="${m.id}">진행 보기</button>` : ''}
       ${stt && m.for_prep ? '<span class="pill ok">데이터 정리에 씀</span>' : ''}
-      ${m.report ? `<button class="btn ghost sm" data-act="${stt ? 'sttReport' : 'report'}" data-arg="${m.id}">학습 결과</button>` : ''}
+      ${m.report ? `<button class="btn ghost sm" data-act="${stt ? 'sttReport' : llm ? 'llmReport' : 'report'}" data-arg="${m.id}">학습 결과</button>` : ''}
       ${retryable && canResume(m.engine) ? `<button class="btn sm primary" data-act="resume" data-arg="${m.id}" title="마지막으로 저장한 지점부터 다시 시작해요">멈춘 곳부터 이어 하기</button>` : ''}
       ${retryable ? `<button class="btn ${canResume(m.engine) ? 'ghost ' : ''}sm" data-act="retry" data-arg="${m.id}">${canResume(m.engine) ? '처음부터 다시' : '다시 학습'}</button>` : ''}
       ${canTidy ? `<button class="btn ghost sm" data-act="askTidy" data-arg="${m.id}" title="쓰지 않는 중간 결과를 지워 공간을 확보해요">정리</button>` : ''}
       ${m.status === 'ready' && m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn ghost sm" data-act="exportModel" data-arg="${m.id}">내보내기</button>` : ''}
-      ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="${stt ? 'sttTry' : 'toTry'}" data-arg="${m.id}">써보기</button>` : ''}
+      ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="${stt ? 'sttTry' : llm ? 'llmTry' : 'toTry'}" data-arg="${m.id}">써보기</button>` : ''}
       ${m.status !== 'training' ? `<button class="btn ghost sm" style="color:var(--bad)" data-act="askDelete" data-arg="${m.id}" aria-label="${esc(m.name)} 지우기">지우기</button>` : ''}`;
     }
     return `<div class="listrow" style="padding:12px 14px;flex-wrap:wrap"><span style="flex:1 1 240px;display:flex;flex-direction:column;gap:2px"><span style="display:flex;gap:6px;align-items:center"><b>${esc(m.name)}</b><button class="btn ghost sm" style="height:auto;padding:0 4px;font-size:12px;color:var(--muted)" data-act="askRename" data-arg="${m.id}" aria-label="${esc(m.name)} 이름 바꾸기">이름 바꾸기</button></span>
@@ -138,7 +138,9 @@ function envBody(v) {
 
 
 // ------------------------------------------------------------------ 모델 다운로드: one card and one button per model
-const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'] };
+const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'],
+  llm: ['대화 모델 (LLM)', '내 말투나 업무 답변을 가르치는 대화 모델이에요. 실행 도구는 모든 LLM이 같이 써서, 두 번째 모델부터는 모델 파일만 받아요.'] };
+const USE_IN = { stt: 'STT에서 쓰기', llm: 'LLM에서 쓰기', tts: 'TTS에서 쓰기' };
 const live = (j) => !!j && ['queued', 'running', 'paused'].includes(j.status);
 
 // where a model stands on this PC: ready, being prepared (with its parts and their jobs), or what it still needs
@@ -189,7 +191,7 @@ function prepBody(e, where) {
   if (pr.state === 'ready') {
     if (where === 'step' || e.id === 'demo') return '';
     return `<div class="row"><span class="small">${esc(e.note)}</span><span style="flex:1"></span>
-      <button class="btn sm primary" data-act="useEngine" data-arg="${e.id}">${e.kind === 'stt' ? 'STT에서 쓰기' : 'TTS에서 쓰기'}</button></div>`;
+      <button class="btn sm primary" data-act="useEngine" data-arg="${e.id}">${USE_IN[e.kind] || USE_IN.tts}</button></div>`;
   }
   if (S.confirm && S.confirm.id === e.id && S.confirm.what === 'prep') return prepConfirm(e, pr);
   const half = pr.parts.some((x) => x.done || x.half);
@@ -247,5 +249,5 @@ function homePage() {
   const card = (v, icon, t, d) => `<button class="pick" data-act="view" data-arg="${v}" style="min-height:140px"><span class="title" style="color:var(--accent)">${icon}<span style="color:var(--ink)">${t}</span></span><span class="desc">${d}</span></button>`;
   return `<div><h1>무엇을 만들고 싶으세요?</h1><p class="lead">만들고 싶은 모델을 고르면 단계별로 안내해 드려요.</p></div>
     ${setupCard('home')}
-    <div class="grid-cards">${card('llm', I.chat, 'LLM · 대화 모델', '내 말투나 업무에 맞는 대화 모델 (준비 중)')}${card('stt', I.mic, 'STT · 음성 인식', '내 목소리나 전문 용어를 잘 알아듣는 받아쓰기')}${card('tts', I.speaker, 'TTS · 음성 합성', '내 목소리로 말하는 모델')}</div>`;
+    <div class="grid-cards">${card('llm', I.chat, 'LLM · 대화 모델', '카카오톡 대화나 질문·답변으로 내 말투와 업무 답변을 배운 대화 모델')}${card('stt', I.mic, 'STT · 음성 인식', '내 목소리나 전문 용어를 잘 알아듣는 받아쓰기')}${card('tts', I.speaker, 'TTS · 음성 합성', '내 목소리로 말하는 모델')}</div>`;
 }

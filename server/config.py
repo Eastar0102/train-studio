@@ -10,7 +10,8 @@ DATASETS = HOME / "datasets"
 MODELS = HOME / "models"
 JOBS = HOME / "jobs"
 OUTPUTS = HOME / "outputs"
-for _d in (DATASETS, MODELS, JOBS, OUTPUTS):
+LLM_DATA = HOME / "llm_data"     # conversations and question-answer sheets for the LLM tab
+for _d in (DATASETS, MODELS, JOBS, OUTPUTS, LLM_DATA):
     _d.mkdir(parents=True, exist_ok=True)
 
 SETTINGS_FILE = HOME / "settings.json"

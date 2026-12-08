@@ -77,6 +77,10 @@ const S = {
   // STT tab: its own steps, data choice and training, sharing datasets and clips with TTS
   stt: { step: 1, picked: new Set(), name: '', epochs: 5, job: null, install: null, active: null,
     hot: '', busy: false, tries: [], showReport: false, filter: 'all' },
+  // LLM tab: text data of its own (conversations, Q&A sheets), training, chat and export
+  llm: { step: 1, model: 'qwen3_4b', data: [], picked: new Set(), samples: {}, limit: {}, uploading: false,
+    name: '', system: '', epochs: null, job: null, active: null, ck: null, chat: [], msg: '', busy: false,
+    compare: false, temp: 0.7, showReport: false, gguf: {}, ollamaBusy: false },
 };
 function loadOpts() { try { return JSON.parse(localStorage.getItem('trainOpts') || '{}') || {}; } catch (e) { return {}; } }
 const saveOpts = () => { try { localStorage.setItem('trainOpts', JSON.stringify(S.opts)); } catch (e) { /* private mode */ } };
@@ -86,13 +90,14 @@ player.onended = () => { S.playing = null; render(); };
 
 const engineById = (id) => S.engines.find((e) => e.id === id);
 const isStt = () => S.view === 'stt';
+const isLlm = () => S.view === 'llm';
 const kindOf = (m) => (m && m.kind) || 'tts';
-const ttsEngines = () => S.engines.filter((e) => e.kind !== 'stt');
-const effEngineId = () => (isStt() ? 'whisper' : S.model === CUSTOM ? (S.custom.model && S.custom.model.arch) || '' : S.model);
+const ttsEngines = () => S.engines.filter((e) => (e.kind || 'tts') === 'tts');
+const effEngineId = () => (isStt() ? 'whisper' : isLlm() ? S.llm.model : S.model === CUSTOM ? (S.custom.model && S.custom.model.arch) || '' : S.model);
 // the data picked on the page in front (TTS and STT each keep their own choice)
 const pickedSet = () => (isStt() ? S.stt.picked : S.picked);
 const pickedDs = () => S.datasets.filter((d) => pickedSet().has(d.id));
 // training rounds: each tab remembers its own
-const curEpochs = () => (isStt() ? S.stt.epochs : S.epochs);
-const setEpochs = (n) => { if (isStt()) S.stt.epochs = n; else S.epochs = n; };
+const curEpochs = () => (isStt() ? S.stt.epochs : isLlm() ? S.llm.epochs : S.epochs);
+const setEpochs = (n) => { if (isStt()) S.stt.epochs = n; else if (isLlm()) S.llm.epochs = n; else S.epochs = n; };
 const dsLen = (d) => (d.status === 'prepared' ? d.used_sec : d.raw_sec);

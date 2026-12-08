@@ -91,7 +91,7 @@ def test_download_list_and_delete(tmp_path):
     url, proc = start_server(tmp_path, STUDIO_HF_BASE=hub)
     try:
         listed = {f["id"]: f for f in requests.get(f"{url}/api/model-files").json()}
-        assert set(listed) == {"f5_tts", "cosyvoice2", "xtts"} and listed["xtts"]["state"] == "none"
+        assert set(listed) == {"f5_tts", "cosyvoice2", "xtts", "qwen3_1_7b", "qwen3_4b", "qwen3_8b", "gemma3_4b", "gemma3_12b"} and listed["xtts"]["state"] == "none"
         assert listed["cosyvoice2"]["commercial"] and not listed["xtts"]["commercial"]
 
         job = requests.post(f"{url}/api/model-files/xtts/download").json()

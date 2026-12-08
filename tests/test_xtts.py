@@ -99,7 +99,7 @@ def test_environment_api(tmp_path):
     url, proc = start_server(tmp_path, STUDIO_HF_BASE="http://127.0.0.1:9", PIP_NO_INDEX="1")   # nothing may download
     try:
         envs_ = requests.get(url + "/api/envs").json()
-        assert [v["id"] for v in envs_] == ["xtts", "f5_tts", "cosyvoice2"]
+        assert [v["id"] for v in envs_] == ["xtts", "f5_tts", "cosyvoice2", "llm"]
         assert all(v["state"] == "none" and v["job"] is None for v in envs_)
         assert envs_[2]["sources"][0]["name"] == "CosyVoice"
         assert requests.post(url + "/api/envs/nope/install").status_code == 404

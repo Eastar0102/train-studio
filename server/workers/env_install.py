@@ -69,7 +69,7 @@ def main(eid):
     if spec.get("sources"):   # put the code on the environment's import path
         sp = envs.site_packages(eid)
         sp.mkdir(parents=True, exist_ok=True)
-        (sp / "studio-sources.pth").write_text("".join(f"{d / 'src' / x['name']}\n" for x in spec["sources"]),
+        (sp / "studio-sources.pth").write_text("".join(f"{d / 'src' / x['name'] / x.get('path', '')}\n" for x in spec["sources"]),
                                                 encoding="utf-8")
     pip = [str(py), "-m", "pip", "install", "--disable-pip-version-check", "--no-input"]
     run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "-q", "--upgrade", "pip"], "pip 준비하는 중", 5, 8)

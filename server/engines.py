@@ -19,7 +19,7 @@ from . import config
 
 class Engine:
     id = name = desc = ""
-    kind = "tts"          # tts: makes speech · stt: writes down speech
+    kind = "tts"          # tts: makes speech · stt: writes down speech · llm: chats
     tags = []
     rec_min = 10          # minutes of speech recommended for good training
     vram_gb = 8           # rough GPU memory needed for training
@@ -606,6 +606,131 @@ class CosyVoice2(ServedEngine):
     rec_min, vram_gb = 1, 8
     license_note = "Apache-2.0"
 
+
+# ---------------------------------------------------------------- LLMs
+class LLM(ServedEngine):
+    """A chat model the user teaches with their conversations or question-answer sheets (QLoRA).
+    All of them share one environment ("llm"); each has its own downloaded weights."""
+    kind = "llm"
+    env = "llm"
+    serve_module, files_env = "server.workers.llm_serve", "LLM_FILES"
+    can_train = can_resume = has_base = True
+    can_clone = False
+    rec_min = 0
+    disk_gb = 2     # LoRA adapters: tens to a few hundred MB each
+    train_time = "대화 수와 모델 크기에 따라 수 분~수 시간"
+    stages = [["준비", 0, 8], ["말투와 답변 익히기", 8, 97], ["정리", 97, 100]]
+    train_options = [
+        dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=20, step=1, default=None,
+             auto="대화 수에 맞춤 (3~6회)", hint="대화 전체를 몇 번 볼지예요. 늘리면 말투가 더 닮지만, 너무 많으면 학습한 문장만 되풀이해요."),
+        dict(key="saves", group="반복", label="중간 결과 수", type="int", min=1, max=20, step=1, default=None, auto="매회",
+             hint="학습 도중 몇 번 저장해 둘지예요. 하나에 수십~수백 MB예요."),
+        dict(key="max_len", group="메모리", label="한 번에 읽는 길이 (토큰)", type="int", min=256, max=4096, step=128,
+             default=None, auto="1024 (큰 모델은 768)", hint="이보다 긴 대화는 앞부분을 잘라요. 줄이면 메모리를 덜 써요."),
+        dict(key="batch", group="메모리", label="한 번에 보는 대화 수 (batch)", type="int", min=1, max=8, step=1,
+             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족해요’ 오류가 나면 1로 줄여 보세요."),
+        dict(key="lr", group="세부", label="학습률", type="float", min=0.00001, max=0.001, step=0.00001,
+             default=None, auto="0.0002", hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 닮지만 원래 실력을 잃기 쉬워요."),
+        dict(key="lora_rank", group="세부", label="LoRA rank", type="int", min=4, max=128, step=4, default=None, auto="16",
+             hint="새로 배우는 부분의 크기예요. 키우면 더 많이 배우지만 파일이 커지고 학습한 문장을 외우기 쉬워요."),
+        dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
+             hint="같은 값이면 시험 대화와 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+    ]
+
+    def __init__(self, id, name, desc, tags, vram_gb, license_note):
+        super().__init__()
+        self.id, self.name, self.desc, self.tags = id, name, desc, tags
+        self.files, self.vram_gb, self.license_note = id, vram_gb, license_note
+
+    def status(self, settings):
+        todo = self.todo()
+        if not todo:
+            return {"ready": True, "note": "학습과 대화 모두 가능"}
+        return {"ready": False, "note": "먼저 준비해야 해요 (" + " · ".join(t["label"] for t in todo) + ")"}
+
+    def train_job(self, model_dir, manifest, params):
+        from . import envs
+        return {"args": ["-m", "server.workers.llm_train", str(model_dir), str(manifest)],
+                "python": str(envs.python(self.env)),
+                "env": {**self._env(), "LLM_SYSTEM": params.get("system") or "",
+                        "STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {})}}
+
+    def _ckpt(self, model, opts):
+        """The LoRA adapter folder to answer with, or None for the base model."""
+        want = opts.get("checkpoint")
+        if want == "base":
+            return None
+        cks = model.get("checkpoints") or []
+        want = want or model.get("preferred")
+        ck = next((c for c in cks if c["name"] == want), cks[-1] if cks else None)
+        if not ck:
+            return None
+        try:
+            return json.loads(Path(ck["path"]).read_text(encoding="utf-8"))["adapter"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def chat(self, model, messages, opts):
+        """Yields {"delta": text} while the answer is written, then {"done": True, "text", "tokens", "took", "device"}."""
+        import queue
+        from .jobs import manager
+        st = self.status(None)
+        if not st["ready"]:
+            raise RuntimeError(st["note"])
+        cpu = manager.busy_gpu()
+        if not self.holds_gpu():
+            one_on_gpu(self)
+        with self._lock:
+            p = self._proc
+            if p and (p.poll() is not None or (self._cpu and not cpu)):
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+                p = self._proc = None
+            if not p:
+                self._start(cpu)
+                p = self._proc
+            self._seq += 1
+            rid = self._seq
+            req = {"id": rid, "messages": messages, "system": opts.get("system", model.get("system") or ""),
+                   "adapter": self._ckpt(model, opts), "max_new_tokens": int(opts.get("max_new_tokens") or 400),
+                   "temperature": float(opts.get("temperature", 0.7))}
+            p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+            p.stdin.flush()
+            end = time.time() + 600
+            while True:
+                try:
+                    a = p.answers.get(timeout=max(0.1, end - time.time()))
+                except queue.Empty:
+                    raise RuntimeError("답변이 너무 오래 걸려요")
+                if a is None:
+                    raise RuntimeError("대화 모델이 멈췄어요. 자세한 기록: " + "\n".join(p.log[-5:]))
+                if a.get("id") != rid:
+                    continue   # what was left of an answer nobody waited for
+                if "delta" in a:
+                    yield {"delta": a["delta"]}
+                elif a.get("ok"):
+                    yield {"done": True, **{k: a.get(k) for k in ("text", "tokens", "took", "device")}}
+                    return
+                else:
+                    raise RuntimeError(a.get("error") or "답변하지 못했어요")
+
+
+LLMS = [
+    LLM("qwen3_4b", "Qwen3 4B", "말투와 업무 답변 모두 무난해요. 처음이라면 이 모델을 추천해요.",
+        ["추천", "한국어", "상업 이용 가능"], 8, "Apache-2.0 (상업 이용 가능)"),
+    LLM("qwen3_1_7b", "Qwen3 1.7B", "가볍고 빨라요. 말투를 익히는 데는 충분하고 학습도 금방 끝나요.",
+        ["가벼움", "한국어", "상업 이용 가능"], 6, "Apache-2.0 (상업 이용 가능)"),
+    LLM("qwen3_8b", "Qwen3 8B", "더 똑똑하지만 학습이 오래 걸리고 그래픽카드 메모리를 많이 써요.",
+        ["똑똑함", "한국어", "상업 이용 가능"], 11, "Apache-2.0 (상업 이용 가능)"),
+    LLM("gemma3_4b", "Gemma 3 4B", "한국어 문장이 자연스러운 편이에요. Gemma 이용 약관을 따라야 해요.",
+        ["한국어", "자연스러운 문장", "Gemma 약관"], 9, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
+    LLM("gemma3_12b", "Gemma 3 12B", "가장 크고 똑똑하지만 12GB 그래픽카드에서는 빠듯하고 학습이 오래 걸려요.",
+        ["똑똑함", "한국어", "Gemma 약관"], 13, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
+]
+
+
 class Planned(Engine):
     def __init__(self, id, name, desc, tags, rec_min, vram_gb, license_note):
         self.id, self.name, self.desc, self.tags = id, name, desc, tags
@@ -625,4 +750,5 @@ ENGINES = {e.id: e for e in [
     F5TTS(),
     DemoEngine(),
     Whisper(),
+    *LLMS,
 ]}

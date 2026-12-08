@@ -8,22 +8,23 @@ async function loadAll() {
   ]);
   Object.assign(S, { engines, datasets, models, settings });
   S.setup = await api('/api/setup').catch(() => S.setup);
-  await Promise.all([refreshModelFiles(), refreshEnvs()]).catch(() => {});
+  await Promise.all([refreshModelFiles(), refreshEnvs(), refreshLlmData()]).catch(() => {});
   // first run with nothing usable yet: start on the page that says what to set up
   if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
   S.booted = true;
   if (!S.model) {
-    const ready = engines.find((e) => e.ready && e.id !== 'demo' && e.kind !== 'stt');
+    const ready = engines.find((e) => e.ready && e.id !== 'demo' && (e.kind || 'tts') === 'tts');
     S.model = (ready || engineById('demo') || engines[0]).id;
   }
   for (const d of datasets) if (d.status === 'preparing' && d.prepare_job) S.prepJobs[d.id] = { id: d.prepare_job };
   // a training still running (the window was reloaded): show its progress again
   for (const running of models.filter((m) => m.status === 'training' && m.job_id)) {
-    const stt = kindOf(running) === 'stt';
-    if (stt ? S.stt.job : S.trainJob) continue;
+    const stt = kindOf(running) === 'stt', llm = kindOf(running) === 'llm';
+    if (stt ? S.stt.job : llm ? S.llm.job : S.trainJob) continue;
     const job = await api(`/api/jobs/${running.job_id}`).catch(() => null);
     if (!job || !['queued', 'running', 'paused'].includes(job.status)) continue;
     if (stt) Object.assign(S.stt, { job, step: 3 });
+    else if (llm) Object.assign(S.llm, { job, step: 3, model: running.engine });
     else Object.assign(S, { trainJob: job, step: 3, model: running.engine });
   }
   if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && !(j.meta || {}).engine && ['queued', 'running'].includes(j.status)) || null;
@@ -32,6 +33,7 @@ async function refreshModelFiles() { S.mfiles = await api('/api/model-files'); }
 async function refreshEnvs() { S.envs = await api('/api/envs'); }
 async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
 async function refreshModels() { S.models = await api('/api/models'); }
+async function refreshLlmData() { S.llm.data = await api('/api/llm/data'); }
 async function loadClips(dsId) { S.clips[dsId] = await api(`/api/datasets/${dsId}/clips`); }
 
 async function pollJobs() {
@@ -71,6 +73,29 @@ async function pollJobs() {
         setTimeout(async () => { await refreshModels().catch(() => {}); render(); }, 1500);
       }
     }
+  }
+  const lj = S.llm.job;
+  if (lj && ['queued', 'running', 'paused'].includes(lj.status)) {
+    const job = await api(`/api/jobs/${lj.id}`).catch(() => null);
+    if (job) {
+      S.llm.job = job;
+      changed = true;
+      if (['done', 'failed', 'canceled'].includes(job.status)) {
+        await Promise.all([refreshModels(), refreshLlmData()]);
+        setTimeout(async () => { await refreshModels().catch(() => {}); render(); }, 1500);
+      }
+    }
+  }
+  for (const m of S.models) {   // GGUF exports: one job per model
+    const gid = m.gguf_job;
+    const known = S.llm.gguf[m.id];
+    if (!gid || (known && known.id === gid && !['queued', 'running', 'paused'].includes(known.status))) continue;
+    const job = await api(`/api/jobs/${gid}`).catch(() => null);
+    if (!job) continue;
+    S.llm.gguf[m.id] = job;
+    changed = true;
+    if (job.status === 'done') { await refreshModels(); toast('GGUF 파일을 만들었어요.'); }
+    else if (job.status === 'failed') toast(job.error || 'GGUF 파일을 만들지 못했어요');
   }
   const ij = S.stt.install;
   if (ij && ['queued', 'running'].includes(ij.status)) {

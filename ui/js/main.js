@@ -7,10 +7,10 @@ function render() {
   const focusId = a && a.id;
   const sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
   const page = { tts: ttsPage, models: modelsPage, settings: settingsPage, home: homePage, library: libraryPage,
-    llm: () => soonPage('LLM · 대화 모델', '말투, 업무, 지식을 학습시키는 대화 모델'),
+    llm: llmPage,
     stt: sttPage }[S.view]();
   document.getElementById('app').innerHTML = `<div class="shell">${sidebar()}<main>${page}</main></div>`;
-  const j = isStt() ? S.stt.job : S.trainJob;
+  const j = isStt() ? S.stt.job : isLlm() ? S.llm.job : S.trainJob;
   document.title = j && j.status === 'running' ? `${Math.floor(j.pct)}% 학습 중 · 학습 스튜디오`
     : j && j.status === 'paused' ? `일시정지 · 학습 스튜디오`
     : j && j.status === 'done' ? '학습 완료 · 학습 스튜디오' : '학습 스튜디오';
@@ -52,6 +52,9 @@ document.addEventListener('input', (ev) => {
   else if (k === 'setupPath') S.setupPath = t.value;
   else if (k === 'sttName') S.stt.name = t.value;
   else if (k === 'sttHot') S.stt.hot = t.value;
+  else if (k === 'llmName') S.llm.name = t.value;
+  else if (k === 'llmSystem') S.llm.system = t.value;
+  else if (k === 'llmMsg') S.llm.msg = t.value;
   else if (k === 'opt') setOpt(t.dataset.arg, t.value, false);
 });
 document.addEventListener('change', async (ev) => {
@@ -62,6 +65,23 @@ document.addEventListener('change', async (ev) => {
   if (k === 'audioFile') return uploadAudio([...t.files]);
   if (k === 'weightsFile') return uploadWeights([...t.files]);
   if (k === 'sttFile') { const f = [...t.files]; t.value = ''; return sttTranscribe(f); }
+  if (k === 'llmFile') { const f = [...t.files]; t.value = ''; return llmUpload(f, t.dataset.arg); }
+  if (k === 'llmToggleDs') { const s = S.llm.picked; if (t.checked) s.add(t.dataset.arg); else s.delete(t.dataset.arg); return render(); }
+  if (k === 'llmCompare') { S.llm.compare = t.checked; return render(); }
+  if (k === 'llmMask') {
+    try { llmSetDs(await api(`/api/llm/data/${t.dataset.arg}`, { method: 'PATCH', body: { mask: t.checked } })); await llmLoadSamples(true); } catch (e) { fail(e); }
+    return;
+  }
+  if (k === 'llmInc') {
+    const [did, sid] = t.dataset.arg.split('|');
+    try {
+      const r = await api(`/api/llm/data/${did}/samples/${sid}`, { method: 'PATCH', body: { include: t.checked } });
+      const list = S.llm.samples[did] || [];
+      list[list.findIndex((x) => x.id === sid)] = r.sample;
+      llmSetDs(r.dataset); render();
+    } catch (e) { fail(e); }
+    return;
+  }
   if (k === 'clipText' || k === 'clipInc' || k === 'clipChk') {
     const [ds, cid] = t.dataset.arg.split('|');
     const body = k === 'clipText' ? { text: t.value } : k === 'clipChk' ? { checked: t.checked } : { include: t.checked };
@@ -77,7 +97,7 @@ document.addEventListener('change', async (ev) => {
 document.addEventListener('keydown', (ev) => {
   const t = ev.target, act = t.dataset && t.dataset.enter;
   if (!act || ev.key !== 'Enter' || ev.isComposing) return;
-  if (t.tagName === 'TEXTAREA' && !(ev.ctrlKey || ev.metaKey)) return;
+  if (t.tagName === 'TEXTAREA' && (t.dataset.plain ? ev.shiftKey : !(ev.ctrlKey || ev.metaKey))) return;   // chat boxes send on Enter
   if (act === 'generate' && S.generating) return;
   ev.preventDefault();
   Promise.resolve(A[act](t.dataset.arg)).catch(fail);
@@ -90,7 +110,9 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
     zone.classList.toggle('hot', type === 'dragover');
     if (type === 'drop') {
       const files = [...ev.dataTransfer.files];
-      ({ weights: uploadWeights, stt: sttTranscribe }[zone.dataset.drop] || uploadAudio)(files);
+      const k = zone.dataset.drop;
+      if (k.startsWith('llm')) llmUpload(files, k);
+      else ({ weights: uploadWeights, stt: sttTranscribe }[k] || uploadAudio)(files);
     }
   });
 }

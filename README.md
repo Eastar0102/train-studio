@@ -47,7 +47,7 @@ An easy desktop app for training your own voice and language models. [English be
 | TTS | XTTS v2 | 🧪 준비하기 버튼 하나 · 빠른 복제 · 학습 · 이어 하기 · 점검 (실제 모델로 확인하는 중) |
 | TTS | CosyVoice 2 · F5-TTS | 🧪 준비하기 버튼 하나 · 빠른 복제 (학습은 ⏳ 예정, 실제 모델로 확인하는 중) |
 | STT | Whisper large-v3-turbo (LoRA) | ✅ 받아쓰기 확인 · 학습 · 학습 전후 비교 · 멈춘 곳부터 이어 하기 · 데이터 정리에 쓰기 · 로컬 API |
-| LLM | Unsloth 등 | ⏳ 예정 |
+| LLM | Qwen3 1.7B·4B·8B, Gemma 3 4B·12B (QLoRA) | 🧪 카톡·질문답변 데이터, 학습, 전후 비교, 대화, 로컬 API, GGUF·Ollama 내보내기 (실제 모델 확인 전) |
 
 ## 설치 (Windows)
 
@@ -155,12 +155,13 @@ Whisper 학습에는 `transformers`와 `peft`가 필요해요. 새로 설치하�
 - **STT (Whisper) fine-tuning:** reuse the same recordings to teach Whisper large-v3-turbo your voice and vocabulary with LoRA. Clips you mark as correct are the ground truth; some are held out to compare the character error rate before and after, with example sentences. The result is converted for faster-whisper, can become the transcriber used for data prep, and is served by an OpenAI-compatible `POST /v1/audio/transcriptions`.
 - **Model download page:** one ‘Prepare’ button per model fetches its official files (pinned revisions, only the needed files, resumable, SHA-256 checked) and installs its own pinned Python environment; then the model is just picked in the TTS or STT tab.
 - **XTTS v2, CosyVoice 2, F5-TTS (experimental):** connected through the adapter rules in [`docs/ENGINES.md`](docs/ENGINES.md). All three clone a voice from one reference clip; XTTS v2 also fine-tunes (GPT part, per-epoch checkpoints, resume, evaluation). Not yet verified end to end with the real models.
+- **LLM fine-tuning (experimental):** drop in KakaoTalk chat exports (PC, Android, iOS), CSV/xlsx question-answer sheets or JSONL; pick which speaker is you, mask phone/card/account numbers, and train a QLoRA adapter for Qwen3 or Gemma 3. Held-out conversations show answers before and after; the result chats in the app, streams from `POST /v1/chat/completions`, and exports to GGUF (q8_0) with a Modelfile for Ollama.
 - **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready models. Local only, like the rest of the API.
 - **Continue, choose, export, tidy:** set any checkpoint as the default voice, continue training a finished model into a new one, export a GPT-SoVITS-ready zip, and free disk space.
 
 ### Status
 
-Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. The STT tab fine-tunes Whisper large-v3-turbo with LoRA. XTTS v2, CosyVoice 2 and F5-TTS are connected but not yet verified with the real models. The LLM tab is planned.
+Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. The STT tab fine-tunes Whisper large-v3-turbo with LoRA. XTTS v2, CosyVoice 2 and F5-TTS are connected but not yet verified with the real models. The LLM tab fine-tunes Qwen3 (1.7B/4B/8B) and Gemma 3 (4B/12B) with QLoRA on KakaoTalk exports or Q&A sheets, chats with the result, serves it at an OpenAI-compatible `POST /v1/chat/completions`, and exports GGUF for Ollama or LM Studio; it is not yet verified with the real models.
 
 ### Install (Windows)
 

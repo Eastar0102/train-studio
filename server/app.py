@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import advice, audio, config, setup, stt, weights
+from . import advice, audio, config, llm_data, setup, stt, weights
 from . import envs
 from . import model_files as engine_files   # (model_files() below lists a trained model's weights)
 from .engines import ENGINES, missing_packages
@@ -398,6 +398,157 @@ def clip_audio(ds_id: str, cid: str):
     return FileResponse(p, media_type="audio/wav")
 
 
+# ------------------------------------------------------------------ LLM data: conversations and Q&A sheets
+def llm_dir(did):
+    d = config.LLM_DATA / safe_name(did)
+    if not (d / "dataset.json").exists():
+        err(404, "데이터를 찾을 수 없어요")
+    return d
+
+
+def llm_rebuild(d):
+    """Make the samples again from the files and the choices (whose turns to learn, masking), keeping
+    which samples the user left out."""
+    meta = read_json(d / "dataset.json")
+    old = {x["id"]: x["include"] for x in read_json(d / "samples.json", []) or []}
+    out = []
+    for f in meta["files"]:
+        raw = (d / "raw" / f["name"]).read_bytes()
+        for x in llm_data.samples(f["name"], raw, f, masking=meta.get("mask", True)):
+            x["include"] = old.get(x["id"], True)
+            out.append(x)
+    write_json(d / "samples.json", out)
+    meta["count"] = len(out)
+    meta["used"] = sum(1 for x in out if x["include"])
+    meta["need_me"] = [f["name"] for f in meta["files"] if f.get("kind") == "chat" and not f.get("me")]
+    write_json(d / "dataset.json", meta)
+    return meta
+
+
+def llm_public(meta, models=None):
+    meta = dict(meta)
+    if models is not None:
+        meta["used_by"] = [m["name"] for m in models if meta["id"] in (m.get("datasets") or [])]
+    return meta
+
+
+@app.get("/api/llm/data")
+def llm_list():
+    models = all_models()
+    out = [llm_public(m, models) for m in (read_json(p) for p in config.LLM_DATA.glob("*/dataset.json")) if m]
+    return sorted(out, key=lambda m: -m["created"])
+
+
+@app.post("/api/llm/data")
+def llm_create(body: NewDataset):
+    did = new_id("ld-")
+    meta = {"id": did, "name": body.name.strip() or "새 대화 데이터", "created": time.time(), "files": [],
+            "mask": True, "count": 0, "used": 0, "need_me": []}
+    (config.LLM_DATA / did / "raw").mkdir(parents=True)
+    write_json(config.LLM_DATA / did / "dataset.json", meta)
+    return meta
+
+
+@app.post("/api/llm/data/{did}/files")
+async def llm_upload(did: str, files: List[UploadFile] = File(...)):
+    d = llm_dir(did)
+    meta = read_json(d / "dataset.json")
+    report = []
+    for up in files:
+        name = safe_name(up.filename, "data.txt")
+        if Path(name).suffix.lower() not in llm_data.TEXT_EXT:
+            report.append({"file": name, "ok": False, "message": "txt, csv, tsv, xlsx, jsonl 파일만 넣을 수 있어요"})
+            continue
+        raw = await up.read()
+        info = llm_data.inspect(name, raw)
+        if info.get("error") or not info["count"]:
+            report.append({"file": name, "ok": False, "message": info.get("error") or "읽을 대화가 없어요"})
+            continue
+        dst = d / "raw" / name
+        i = 1
+        while dst.exists():
+            dst = d / "raw" / f"{Path(name).stem}_{i}{Path(name).suffix}"
+            i += 1
+        dst.write_bytes(raw)
+        meta["files"].append({"name": dst.name, **info})
+        report.append({"file": dst.name, "ok": True, **info})
+    write_json(d / "dataset.json", meta)
+    return {"dataset": llm_rebuild(d), "report": report}
+
+
+class LlmDataPatch(BaseModel):
+    name: Optional[str] = None
+    mask: Optional[bool] = None
+    me: Optional[dict] = None      # file name -> the speaker whose turns are learned
+
+
+@app.patch("/api/llm/data/{did}")
+def llm_patch(did: str, body: LlmDataPatch):
+    d = llm_dir(did)
+    meta = read_json(d / "dataset.json")
+    if body.name:
+        meta["name"] = body.name.strip()
+    if body.mask is not None:
+        meta["mask"] = body.mask
+    for f in meta["files"]:
+        if body.me and f["name"] in body.me:
+            who = body.me[f["name"]]
+            if who and who not in [n for n, _ in f.get("speakers") or []]:
+                err(400, "대화에 없는 사람이에요")
+            f["me"] = who or None
+    write_json(d / "dataset.json", meta)
+    return llm_rebuild(d)
+
+
+@app.delete("/api/llm/data/{did}/files/{name}")
+def llm_remove_file(did: str, name: str):
+    d = llm_dir(did)
+    meta = read_json(d / "dataset.json")
+    meta["files"] = [f for f in meta["files"] if f["name"] != name]
+    (d / "raw" / safe_name(name)).unlink(missing_ok=True)
+    write_json(d / "dataset.json", meta)
+    return llm_rebuild(d)
+
+
+@app.delete("/api/llm/data/{did}")
+def llm_delete(did: str):
+    d = llm_dir(did)
+    shutil.rmtree(d, ignore_errors=True)
+    return {"ok": True}
+
+
+@app.get("/api/llm/data/{did}/samples")
+def llm_samples(did: str):
+    return read_json(llm_dir(did) / "samples.json", []) or []
+
+
+class SamplePatch(BaseModel):
+    include: bool
+
+
+@app.patch("/api/llm/data/{did}/samples/{sid}")
+def llm_patch_sample(did: str, sid: str, body: SamplePatch):
+    d = llm_dir(did)
+    items = read_json(d / "samples.json", []) or []
+    hit = next((x for x in items if x["id"] == sid), None)
+    if not hit:
+        err(404, "그런 대화가 없어요")
+    hit["include"] = body.include
+    write_json(d / "samples.json", items)
+    meta = read_json(d / "dataset.json")
+    meta["used"] = sum(1 for x in items if x["include"])
+    write_json(d / "dataset.json", meta)
+    return {"sample": hit, "dataset": meta}
+
+
+def gather_samples(ids):
+    out = []
+    for did in ids:
+        out += [{"messages": x["messages"], "dataset": did} for x in read_json(llm_dir(did) / "samples.json", []) or []
+                if x["include"]]
+    return out
+
+
 # ------------------------------------------------------------------ models
 def model_dir(mid):
     d = config.MODELS / safe_name(mid)
@@ -500,11 +651,11 @@ def tidy_model(mid: str):
     for c in cks:
         if c not in kept and Path(c["path"]).resolve() not in needed:
             Path(c["path"]).unlink(missing_ok=True)
-            if m.get("kind") == "stt" and inside(d, c["path"]):
+            if m.get("kind") in ("stt", "llm") and inside(d, c["path"]):
                 shutil.rmtree(Path(c["path"]).with_suffix(""), ignore_errors=True)   # the LoRA adapter
     shutil.rmtree(d / "gsv", ignore_errors=True)   # training-time copies and features
     shutil.rmtree(d / "xtts_run", ignore_errors=True)
-    if m.get("kind") == "stt":
+    if m.get("kind") in ("stt", "llm"):
         (d / "state.pt").unlink(missing_ok=True)   # only needed to carry on a stopped training
     m["checkpoints"] = kept
     m["tidied"] = time.time()
@@ -587,6 +738,7 @@ class TrainReq(BaseModel):
     base_model_id: Optional[str] = None
     epochs: int = 8
     options: dict = {}             # engine settings from 고급 설정; empty or missing = automatic
+    system: Optional[str] = None   # LLM: the instruction given before every conversation
 
 
 def gather_clips(ds_ids):
@@ -631,7 +783,9 @@ def build_report(job, model, d):
             k3 = max(1, min(3, len(ys) // 4))   # average a few points at each end: single steps are noisy
             summary[k] = {"first": sum(ys[:k3]) / k3, "last": sum(ys[-k3:]) / k3,
                           "best": min(ys) if not k.endswith("acc") else max(ys), "points": len(ys)}
-    size = sum(f.stat().st_size for f in (d / "weights").rglob("*") if f.is_file()) if (d / "weights").exists() else 0
+    # what the model keeps: weights (TTS), adapters per epoch (STT, LLM), the converted model (STT)
+    size = sum(f.stat().st_size for sub in ("weights", "ckpt", "ct2") if (d / sub).exists()
+               for f in (d / sub).rglob("*") if f.is_file())
     names = [(read_json(config.DATASETS / ds / "dataset.json") or {}).get("name", ds) for ds in model.get("datasets", [])]
     return {
         "status": pub["status"], "error": pub["error"], "engine": model["engine"],
@@ -652,6 +806,8 @@ def train(req: TrainReq):
         err(400, "알 수 없는 모델이에요")
     if eng.kind == "stt" and (req.mode != "train" or req.base_model_id):
         err(400, "받아쓰기 모델은 새로 학습만 할 수 있어요.")
+    if eng.kind == "llm":
+        return train_llm(eng, req)
     info = eng.info(config.load_settings())
     base = read_json(model_dir(req.base_model_id) / "model.json") if req.base_model_id else None
     clips = gather_clips(req.dataset_ids)
@@ -691,10 +847,35 @@ def train(req: TrainReq):
     return {"model": m, "job": job.public()}
 
 
+def train_llm(eng, req):
+    if req.mode != "train" or req.base_model_id:
+        err(400, "대화 모델은 새로 학습만 할 수 있어요.")
+    info = eng.info(config.load_settings())
+    if not info["can_train"]:
+        err(400, f"{eng.name}: {info['note']}")
+    samples = gather_samples(req.dataset_ids)
+    if len(samples) < 10:
+        err(400, f"학습할 대화가 {len(samples)}개뿐이에요. 적어도 10개, 넉넉히는 100개 이상 있으면 좋아요.")
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if free < eng.disk_gb:
+        err(400, f"저장 공간이 부족해요. 학습에는 {eng.disk_gb}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+    mid = new_id("m-")
+    d = config.MODELS / mid
+    d.mkdir(parents=True)
+    m = {"id": mid, "name": req.name, "engine": eng.id, "kind": "llm", "source": "train", "status": "ready",
+         "datasets": req.dataset_ids, "base_model": None, "created": time.time(), "weights": [], "ref": None,
+         "checkpoints": [], "clip_count": len(samples), "train_sec": None, "system": (req.system or "").strip()[:4000]}
+    write_json(d / "train_clips.json", samples)
+    m["options"] = eng.clean_options(req.options or {})
+    job = submit_training(eng, d, m, None)
+    return {"model": m, "job": job.public()}
+
+
 def submit_training(eng, d, m, base):
     """Queue the training of model m (folder d). Also used to resume one: the worker then reuses what it saved."""
     opts = m.get("options") or {"epochs": 8}
-    spec = eng.train_job(d, d / "train_clips.json", {"epochs": opts.get("epochs", 8), "base": base, "options": opts})
+    spec = eng.train_job(d, d / "train_clips.json", {"epochs": opts.get("epochs", 8), "base": base, "options": opts,
+                                                     "system": m.get("system")})
     mid = m["id"]
 
     def done(job):
@@ -703,6 +884,8 @@ def submit_training(eng, d, m, base):
         mm["checkpoints"] = job.checkpoints
         if mm.get("kind") == "stt" and job.status == "done" and job.result:
             mm["stt"] = {k: job.result.get(k) for k in ("best", "base_cer", "cer", "history", "examples", "test_checked")}
+        if mm.get("kind") == "llm" and job.status == "done" and job.result:
+            mm["llm"] = {k: job.result.get(k) for k in ("best", "base_val", "history", "examples", "skipped")}
         if job.status == "done" and (job.result or {}).get("best") and any(c["name"] == job.result["best"] for c in job.checkpoints):
             mm["preferred"] = job.result["best"]
         mm["report"] = build_report(job, mm, d)
@@ -762,7 +945,7 @@ def speak(mid: str, req: SpeakReq):
     if not eng:
         err(400, "이 모델의 종류를 먼저 골라 주세요")
     if eng.kind != "tts":
-        err(400, "받아쓰기(STT) 모델은 말하지 않아요. 받아쓰기로 써 보세요.")
+        err(400, "이 모델은 말하지 않아요. 받아쓰기(STT)나 대화(LLM)로 써 보세요.")
     text = req.text.strip()[:500]
     if not text:
         err(400, "읽을 문장을 입력해 주세요")
@@ -1007,6 +1190,202 @@ def v1_tts(req: V1Speak):
 def v1_tts_get(model: str, text: str, speed: float = 1.0, checkpoint: Optional[str] = None):
     """The same as POST, for trying it from a browser's address bar."""
     return v1_speak(V1Speak(model=model, text=text, speed=speed, checkpoint=checkpoint))
+
+
+# ------------------------------------------------------------------ LLM: chat, GGUF export, Ollama
+def _llm(mid):
+    m = read_json(model_dir(mid) / "model.json")
+    eng = ENGINES.get(m.get("engine"))
+    if not eng or eng.kind != "llm":
+        err(400, "대화(LLM) 모델이 아니에요.")
+    return m, eng
+
+
+def _clean_messages(msgs):
+    out = []
+    for x in msgs or []:
+        role, content = x.get("role"), x.get("content")
+        if isinstance(content, list):   # OpenAI's content parts: keep the text
+            content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            if out and out[-1]["role"] == role:
+                out[-1]["content"] += "\n" + content
+            else:
+                out.append({"role": role, "content": content})
+    out = out[-40:]   # a long chat keeps its latest turns
+    while out and out[0]["role"] != "user":
+        out.pop(0)
+    if not out or out[-1]["role"] != "user":
+        err(400, "마지막 메시지는 사용자의 말이어야 해요.")
+    return out
+
+
+class ChatReq(BaseModel):
+    messages: List[dict]
+    checkpoint: Optional[str] = None     # "base" = before training, None = the recommended one
+    temperature: float = 0.7
+    max_new_tokens: int = 400
+    system: Optional[str] = None         # None = the model's own instruction
+
+
+def _chat_opts(req):
+    o = {"checkpoint": req.checkpoint, "temperature": max(0.0, min(1.5, req.temperature)),
+         "max_new_tokens": max(16, min(2048, req.max_new_tokens))}
+    if req.system is not None:
+        o["system"] = req.system
+    return o
+
+
+@app.post("/api/models/{mid}/chat")
+def chat(mid: str, req: ChatReq):
+    """Streams the answer as JSON lines: {"delta"} while it is written, then {"done", "text", ...} or {"error"}."""
+    m, eng = _llm(mid)
+    msgs = _clean_messages(req.messages)
+
+    def lines():
+        try:
+            for ev in eng.chat(m, msgs, _chat_opts(req)):
+                yield json.dumps(ev, ensure_ascii=False) + "\n"
+        except Exception as e:
+            yield json.dumps({"error": str(e)[:400]}, ensure_ascii=False) + "\n"
+    return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+
+def _gguf_job(m):
+    j = m.get("gguf_job") and manager.get(m["gguf_job"])
+    return j if j and j.get("status") in ("queued", "running", "paused") else None
+
+
+@app.post("/api/models/{mid}/gguf")
+def export_gguf(mid: str):
+    d = model_dir(mid)
+    m, eng = _llm(mid)
+    if (j := _gguf_job(m)):
+        return j
+    why = busy(m)
+    if why:
+        err(409, why)
+    adapter = eng._ckpt(m, {})
+    if not adapter:
+        err(400, "학습한 결과가 없어요.")
+    st = eng.status(None)
+    if not st["ready"]:
+        err(400, st["note"])
+    base_gb = engine_files.CATALOG[eng.files]["gb"]
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if free < base_gb * 1.6 + 1:   # the merged copy for a moment, then the 8-bit file (about half)
+        err(400, f"저장 공간이 부족해요. {base_gb * 1.6:.0f}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+    out = d / "gguf"
+    want = m.get("preferred") or (m.get("checkpoints") or [{}])[-1].get("name")
+
+    def done(job):
+        mm = read_json(d / "model.json")
+        if job.status == "done" and job.result:
+            mm["gguf"] = {**job.result, "checkpoint": want, "made": time.time()}
+        write_json(d / "model.json", mm)
+
+    job = manager.submit("export", f"GGUF 만들기: {m['name']}",
+                         ["-m", "server.workers.llm_export", adapter, str(out), f"studio-{mid}"],
+                         meta={"model_id": mid, "engine": eng.id}, on_done=done,
+                         before=lambda: (stt.release(), *[e.before_train() for e in ENGINES.values()]),
+                         python=str(envs.python(eng.env)),
+                         env={**eng._env(), "LLM_SYSTEM": m.get("system") or "",
+                              "LLAMA_CPP": str(envs.source_dir(eng.env, "llama.cpp"))})
+    m["gguf_job"] = job.id
+    write_json(d / "model.json", m)
+    return job.public()
+
+
+@app.post("/api/models/{mid}/gguf/reveal")
+def reveal_gguf(mid: str):
+    m, _ = _llm(mid)
+    g = (m.get("gguf") or {}).get("gguf")
+    if not g or not Path(g).exists():
+        err(404, "아직 GGUF 파일을 만들지 않았어요.")
+    if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
+        subprocess.Popen(["explorer", "/select,", g])
+    return {"path": g}
+
+
+def find_ollama():
+    exe = shutil.which("ollama")
+    if exe:
+        return exe
+    p = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    return str(p) if p.exists() else None
+
+
+@app.post("/api/models/{mid}/ollama")
+def to_ollama(mid: str):
+    m, _ = _llm(mid)
+    g = m.get("gguf") or {}
+    if not g.get("modelfile") or not Path(g["modelfile"]).exists():
+        err(400, "먼저 GGUF 파일을 만들어 주세요.")
+    exe = find_ollama()
+    name = f"studio-{mid.lower()}"
+    cmd = f'ollama create {name} -f "{g["modelfile"]}"'
+    if not exe:
+        err(400, "Ollama가 설치돼 있지 않아요. ollama.com에서 설치한 뒤 다시 눌러 주세요. "
+                 f"직접 하려면 터미널에서: {cmd}")
+    try:
+        r = subprocess.run([exe, "create", name, "-f", g["modelfile"]], cwd=str(Path(g["modelfile"]).parent),
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        err(500, "Ollama에 등록하는 데 너무 오래 걸려요. Ollama가 켜져 있는지 확인해 주세요.")
+    if r.returncode != 0:
+        err(500, "Ollama에 등록하지 못했어요: " + (r.stderr or r.stdout).strip()[-300:])
+    d = model_dir(mid)
+    mm = read_json(d / "model.json")
+    mm["ollama"] = name
+    write_json(d / "model.json", mm)
+    return {"name": name, "run": f"ollama run {name}"}
+
+
+class V1Chat(BaseModel):
+    model: str
+    messages: List[dict]
+    stream: bool = False
+    temperature: float = 0.7
+    max_tokens: Optional[int] = None
+    checkpoint: Optional[str] = None   # studio extra: "base" or a checkpoint name
+
+
+@app.post("/v1/chat/completions")
+def v1_chat(req: V1Chat):
+    """Shaped like OpenAI's chat endpoint, so its client libraries work with base_url pointed here.
+    A system message in the request replaces the model's own instruction."""
+    m = api_model(req.model)
+    _, eng = _llm(m["id"])
+    system = next((x.get("content") for x in req.messages if x.get("role") == "system"), None)
+    msgs = _clean_messages(req.messages)
+    opts = _chat_opts(ChatReq(messages=msgs, checkpoint=req.checkpoint, temperature=req.temperature,
+                              max_new_tokens=req.max_tokens or 400, system=system))
+    cid, made = f"chatcmpl-{new_id()}", int(time.time())
+
+    def chunk(delta, finish=None):
+        return {"id": cid, "object": "chat.completion.chunk", "created": made, "model": m["id"],
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
+    if req.stream:
+        def sse():
+            yield "data: " + json.dumps(chunk({"role": "assistant"}), ensure_ascii=False) + "\n\n"
+            try:
+                for ev in eng.chat(m, msgs, opts):
+                    if "delta" in ev:
+                        yield "data: " + json.dumps(chunk({"content": ev["delta"]}), ensure_ascii=False) + "\n\n"
+                yield "data: " + json.dumps(chunk({}, "stop"), ensure_ascii=False) + "\n\n"
+            except Exception as e:
+                yield "data: " + json.dumps({"error": {"message": str(e)[:400]}}, ensure_ascii=False) + "\n\n"
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(sse(), media_type="text/event-stream")
+    try:
+        last = next(ev for ev in eng.chat(m, msgs, opts) if ev.get("done"))
+    except Exception as e:
+        err(500, f"답변하지 못했어요: {e}")
+    return {"id": cid, "object": "chat.completion", "created": made, "model": m["id"],
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": last["text"]}, "finish_reason": "stop"}],
+            "usage": {"completion_tokens": last.get("tokens") or 0}}
 
 
 # ------------------------------------------------------------------ model files for engines not connected yet

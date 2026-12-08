@@ -34,6 +34,7 @@ API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 �
 | 새 모델 연결 | [`docs/ENGINES.md`](docs/ENGINES.md)의 규칙대로: `server/engines.py`, `server/model_files.py`, `server/envs.py`, `server/workers/<id>_*.py` (예시: XTTS v2) |
 | 모델 다운로드 | 파일 목록 `server/model_files.py`, 실행 도구 `server/envs.py`, 받기 `server/workers/hf_download.py` · `env_install.py`, 화면 `ui/js/pages.js`의 `libraryPage` |
 | STT 탭 | 화면 `ui/js/stt.js`, 학습 `server/workers/stt_train.py`, 받아쓰기 `server/stt.py` |
+| LLM 탭 | 화면 `ui/js/llm.js`, 데이터 읽기 `server/llm_data.py`, 학습·대화·내보내기 `server/workers/llm_train.py`, `llm_serve.py`, `llm_export.py` (공통 `llm_common.py`) |
 | 가중치 종류 감지 | `server/weights.py`의 `SIGNATURES` |
 
 ## 새 엔진 붙이기

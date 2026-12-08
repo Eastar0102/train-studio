@@ -1,7 +1,5 @@
-"""Model files for engines that are not connected yet: download them ahead of time and manage them.
-
-Only the files are handled here (where they come from, how big they are, their license, what is on disk).
-Training and speaking with these models come later; downloading never runs code from them.
+"""Model files of the connected models (TTS and LLM): where they come from, how big they are, their
+license, and what is on disk. Downloading never runs code from them.
 
 Each download is pinned to one revision of its Hugging Face repository, so the files (and their
 sizes and checksums) are the ones listed here and do not change under the user.
@@ -34,6 +32,39 @@ CATALOG = {
         "include": ["*"], "exclude": ["samples/*"],
         "gb": 1.95, "license": "CPML (Coqui Public Model License, 비상업)", "commercial": False,
         "about": "예시 녹음(samples)은 받지 않아요.",
+    },
+    # LLMs: the full-precision weights, so a trained model can also be merged and exported for Ollama
+    "qwen3_1_7b": {
+        "name": "Qwen3 1.7B", "repo": "Qwen/Qwen3-1.7B", "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "gb": 3.8, "license": "Apache-2.0", "commercial": True,
+        "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
+    },
+    "qwen3_4b": {
+        "name": "Qwen3 4B", "repo": "Qwen/Qwen3-4B", "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "gb": 7.51, "license": "Apache-2.0", "commercial": True,
+        "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
+    },
+    "qwen3_8b": {
+        "name": "Qwen3 8B", "repo": "Qwen/Qwen3-8B", "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "gb": 15.27, "license": "Apache-2.0", "commercial": True,
+        "about": "Alibaba Qwen의 공식 가중치예요. 설명서(README)는 받지 않아요.",
+    },
+    # Google's own repositories ask each person to accept the terms while signed in; unsloth's copies are
+    # the same weights without that step. The Gemma terms still apply and are shown before downloading.
+    "gemma3_4b": {
+        "name": "Gemma 3 4B", "repo": "unsloth/gemma-3-4b-it", "revision": "bf46152c47f5dd20b896357cb51abc4c03b8ee8c",
+        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "gb": 8.05, "license": "Gemma 이용 약관 (ai.google.dev/gemma/terms)", "commercial": True,
+        "about": "Google Gemma 3의 공식 가중치를 그대로 옮긴 unsloth 저장소에서 받아요. 받으면 Gemma 이용 약관과 금지된 사용 정책을 따르기로 하는 거예요.",
+    },
+    "gemma3_12b": {
+        "name": "Gemma 3 12B", "repo": "unsloth/gemma-3-12b-it", "revision": "9478e665381f42974aa06177b019352fb6291876",
+        "include": ["*.json", "*.safetensors", "merges.txt", "vocab.json", "tokenizer.model", "chat_template.jinja", "LICENSE"], "exclude": [],
+        "gb": 22.74, "license": "Gemma 이용 약관 (ai.google.dev/gemma/terms)", "commercial": True,
+        "about": "Google Gemma 3의 공식 가중치를 그대로 옮긴 unsloth 저장소에서 받아요. 받으면 Gemma 이용 약관과 금지된 사용 정책을 따르기로 하는 거예요.",
     },
 }
 

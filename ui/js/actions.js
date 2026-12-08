@@ -125,6 +125,7 @@ const A = {
     try {
       const job = await api(`/api/jobs/${m.job_id}`);
       if (kindOf(m) === 'stt') { Object.assign(S.stt, { job, step: 3 }); S.view = 'stt'; return render(); }
+      if (kindOf(m) === 'llm') { Object.assign(S.llm, { job, step: 3, model: m.engine }); S.view = 'llm'; return render(); }
       S.trainJob = job;
       Object.assign(S, { view: 'tts', step: 3, model: m.engine });
       render();
@@ -175,6 +176,13 @@ const A = {
     if (!m) return;
     const st = (m.report || {}).settings || {};
     const known = new Set(S.datasets.map((d) => d.id));
+    if (kindOf(m) === 'llm') {
+      const have = new Set(S.llm.data.map((d) => d.id));
+      Object.assign(S.llm, { step: 3, job: null, name: m.name, model: m.engine, system: m.system || '', epochs: (m.options || {}).epochs ?? null,
+        picked: new Set((m.datasets || []).filter((d) => have.has(d))) });
+      if (m.options) { const { epochs, ...rest } = m.options; S.opts[m.engine] = rest; saveOpts(); }
+      S.view = 'llm'; S.adv = true; return render();
+    }
     if (kindOf(m) === 'stt') {
       Object.assign(S.stt, { step: 3, job: null, name: m.name, epochs: (m.options || {}).epochs || S.stt.epochs,
         picked: new Set((m.datasets || []).filter((d) => known.has(d))) });
@@ -193,6 +201,7 @@ const A = {
       const r = await api(`/api/models/${mid}/resume`, { method: 'POST' });
       await refreshModels();
       if (kindOf(r.model) === 'stt') { Object.assign(S.stt, { job: r.job, step: 3 }); S.view = 'stt'; }
+      else if (kindOf(r.model) === 'llm') { Object.assign(S.llm, { job: r.job, step: 3, model: r.model.engine }); S.view = 'llm'; }
       else Object.assign(S, { view: 'tts', step: 3, model: r.model.engine, trainJob: r.job });
       toast('마지막으로 저장한 지점부터 이어서 학습해요.'); render();
     } catch (e) { fail(e); }
@@ -223,6 +232,7 @@ const A = {
   useEngine: (eid) => {
     const e = engineById(eid);
     if (e.kind === 'stt') { S.view = 'stt'; render(); return; }
+    if (e.kind === 'llm') { S.view = 'llm'; S.llm.model = eid; if (!S.llm.job && S.llm.step > 1) S.llm.step = 1; render(); return; }
     Object.assign(S, { view: 'tts', model: eid, cont: null });
     if (!S.trainJob) S.step = 1;
     render();

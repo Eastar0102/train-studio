@@ -14,6 +14,8 @@ const METRIC = {
   xtts_text: { label: '문장 예측 오차', tech: 'XTTS text 손실', hint: '문장을 얼마나 틀리게 예상하는지예요. 크게 오르지만 않으면 돼요.', low: true },
   xtts_val: { label: '처음 보는 문장 오차', tech: '시험 문장 mel 손실', hint: '학습에 쓰지 않은 문장으로 잰 오차예요. 다시 오르기 시작하면 너무 많이 학습한 거예요. 맨 앞 점이 학습 전이에요.', low: true },
   stt_loss: { label: '오차', tech: 'loss', hint: '학습 문장의 정답 글자를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
+  llm_loss: { label: '답변 예상 오차', tech: 'LLM 학습 손실', hint: '학습하는 대화의 내 답을 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
+  llm_val: { label: '처음 보는 대화 오차', tech: '시험 대화 손실', hint: '학습에 쓰지 않은 대화로 잰 오차예요. 다시 오르기 시작하면 학습한 대화만 외우는 거예요. 맨 앞 점이 학습 전이에요.', low: true },
 };
 const SETTING = [
   ['version', '엔진'], ['gpu_name', '그래픽카드'], ['lang', '언어'],
@@ -25,7 +27,7 @@ const SETTING = [
   ['fp16', '반정밀도 (fp16)'], ['seed', '난수 시드'],
   ['base_model', '기본 모델'], ['train_clips', '학습 문장 수'], ['test_clips', '시험 문장 수'],
   ['trainable_m', '새로 배우는 부분 (백만 개)'], ['precision', '계산 정밀도'],
-  ['grad_accum', '기울기 누적 (grad accum)'], ['clips', '학습 문장 수'], ['eval_clips', '시험 문장 수'], ['skipped', '길이·글자 때문에 뺀 문장'],
+  ['grad_accum', '기울기 누적 (grad accum)'], ['max_len', '한 번에 읽는 길이 (토큰)'], ['clips', '학습 문장 수'], ['eval_clips', '시험 문장 수'], ['skipped', '길이·글자 때문에 뺀 문장'],
 ];
 // which report row each 고급 설정 key ends up in, to mark the rows the user set by hand
 const OPT_ROW = { saves_sovits: 'save_every_sovits', saves_gpt: 'save_every_gpt' };
@@ -119,7 +121,7 @@ function reportView(rep, prefix) {
   const reps = st.epochs_sovits != null ? `음색 ${st.epochs_sovits}회 · 말투 ${st.epochs_gpt}회` : st.epochs != null ? `${st.epochs}회` : '-';
   const tiles = [
     ['걸린 시간', fmtDur(rep.duration_sec)],
-    ['학습한 데이터', `문장 ${rep.data.clips ?? '-'}개 · ${fmtLen(rep.data.sec || 0)}`],
+    ['학습한 데이터', (engineById(rep.engine) || {}).kind === 'llm' ? `대화 ${rep.data.clips ?? '-'}개` : `문장 ${rep.data.clips ?? '-'}개 · ${fmtLen(rep.data.sec || 0)}`],
     ['반복 횟수', reps],
     ['중간 결과', `${rep.checkpoints}개`],
     ['모델 크기', rep.size_mb ? (rep.size_mb >= 1024 ? (rep.size_mb / 1024).toFixed(1) + 'GB' : rep.size_mb + 'MB') : '-'],

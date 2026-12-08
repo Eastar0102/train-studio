@@ -59,6 +59,25 @@ SPECS = {
         ],
         "check": "import torch; from cosyvoice.cli.cosyvoice import CosyVoice2; print(torch.__version__, torch.cuda.is_available())",
     },
+    "llm": {
+        "name": "LLM 실행 도구 (모든 LLM이 같이 써요)",
+        "gb": 6,
+        # versions llama.cpp's GGUF converter is tested with (its requirements-convert_hf_to_gguf.txt);
+        # the converter and its gguf library come from llama.cpp at a fixed commit
+        "sources": [
+            {"name": "llama.cpp", "url": "https://codeload.github.com/ggml-org/llama.cpp/zip/1579b02545274244eb159d204218d8dfab37baf0",
+             "sha256": "67a9a937ba5b4545e480368cdd0a700cecdc61cd043b3d35ccdaf9aede3922af", "license": "MIT",
+             "path": "gguf-py"},
+        ],
+        "steps": [
+            {"label": "PyTorch (CUDA)", "packages": ["torch==2.8.0"], "index": TORCH_CUDA},
+            {"label": "transformers · peft · bitsandbytes", "packages": [
+                "transformers==4.57.6", "peft==0.18.1", "accelerate==1.12.0", "bitsandbytes==0.48.2",
+                "safetensors==0.6.2", "sentencepiece==0.2.1", "protobuf==4.25.8", "numpy==2.2.6", "pyyaml>=6.0",
+                "tqdm>=4.66", "requests>=2.31"]},
+        ],
+        "check": "import torch, transformers, peft, bitsandbytes, gguf; print(torch.__version__, torch.cuda.is_available())",
+    },
 }
 
 
@@ -97,3 +116,8 @@ def public(eid):
     return {"id": eid, "name": s["name"], "gb": s["gb"], "state": state(eid), "folder": str(folder(eid)),
             "packages": pk[:3] + ([f"외 {len(pk) - 3}개"] if len(pk) > 3 else []),
             "sources": [{"name": x["name"], "url": x["url"], "license": x["license"]} for x in s.get("sources", [])]}
+
+
+def source_dir(eid, name):
+    """Where a pinned source of an environment is unpacked (e.g. llama.cpp for the GGUF converter)."""
+    return folder(eid) / "src" / name
