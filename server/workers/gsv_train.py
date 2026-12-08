@@ -107,6 +107,63 @@ def gpu_name():
     return "CPU"
 
 
+def plan(opts, epochs, n_clips, vram_gb):
+    """Turn the user's settings (empty = automatic) into the numbers both trainers need."""
+    s2_epochs = max(1, int(opts.get("epochs") or epochs))
+    s1_epochs = opts.get("epochs_gpt")
+    s1_epochs = max(2, round(s2_epochs * 15 / 8)) if s1_epochs is None else max(0, int(s1_epochs))
+    # both trainers only write weights on multiples of save_every, so round the
+    # epoch counts to a multiple: the last epoch is then always saved
+    s2_every = max(1, s2_epochs // min(s2_epochs, int(opts.get("saves_sovits") or 2)))
+    s2_epochs = s2_every * (s2_epochs // s2_every)
+    s1_every = 0
+    if s1_epochs:
+        s1_every = max(1, s1_epochs // min(s1_epochs, int(opts.get("saves_gpt") or 3)))
+        s1_epochs = s1_every * (s1_epochs // s1_every)
+    batch = int(opts["batch"]) if opts.get("batch") else max(1, min(8, int(vram_gb // 2)))
+    # each SoVITS log also draws spectrogram images, so log only a few times per epoch.
+    # The bucket sampler makes ~3x more (smaller) batches than clips/batch suggests.
+    s2_log_every = max(2, min(100, 3 * -(-n_clips // batch) // 6))
+    return {"s2_epochs": s2_epochs, "s1_epochs": s1_epochs, "s2_every": s2_every, "s1_every": s1_every,
+            "batch": batch, "fp16": opts.get("fp16", True) is not False,
+            "seed": int(opts["seed"]) if opts.get("seed") is not None else None, "s2_log_every": s2_log_every}
+
+
+def sovits_config(base, p, opts, exp, sov_dir, start_s2g, pre_s2d=PRE_S2D):
+    """GPT-SoVITS's own s2 config (a dict) with our paths and the user's settings on top."""
+    s2 = json.loads(json.dumps(base))
+    s2["train"].update(batch_size=p["batch"], epochs=p["s2_epochs"], text_low_lr_rate=0.4, pretrained_s2G=start_s2g,
+                       log_interval=p["s2_log_every"], pretrained_s2D=pre_s2d, if_save_latest=True,
+                       if_save_every_weights=True, save_every_epoch=p["s2_every"], gpu_numbers="0",
+                       grad_ckpt=False, lora_rank="32", fp16_run=p["fp16"])
+    for k, ck in (("lr_sovits", "learning_rate"), ("text_low_lr_rate", "text_low_lr_rate"), ("seed", "seed")):
+        if opts.get(k) is not None:
+            s2["train"][ck] = opts[k]
+    s2["model"]["version"] = VERSION
+    s2["data"]["exp_dir"] = s2["s2_ckpt_dir"] = str(exp)
+    s2["save_weight_dir"] = str(sov_dir)
+    s2["name"], s2["version"] = EXP, VERSION
+    return s2
+
+
+def gpt_config(base, p, opts, exp, gpt_dir, start_s1):
+    """GPT-SoVITS's own s1 config (a dict) with our paths and the user's settings on top."""
+    s1 = json.loads(json.dumps(base))
+    s1["train"].update(batch_size=p["batch"], epochs=p["s1_epochs"], save_every_n_epoch=p["s1_every"],
+                       if_save_every_weights=True, if_save_latest=True, if_dpo=False,
+                       half_weights_save_dir=str(gpt_dir), exp_name=EXP,
+                       precision="16-mixed" if p["fp16"] else "32")
+    if p["seed"] is not None:
+        s1["train"]["seed"] = p["seed"]
+    if opts.get("lr_gpt") is not None:
+        s1["optimizer"]["lr"] = opts["lr_gpt"]
+    s1["pretrained_s1"] = str(start_s1)
+    s1["train_semantic_path"] = str(exp / "6-name2semantic.tsv")
+    s1["train_phoneme_path"] = str(exp / "2-name2text.txt")
+    s1["output_dir"] = str(exp / f"logs_s1_{VERSION}")
+    return s1
+
+
 def main(model_dir, manifest, epochs):
     root = Path(os.environ["GSV_ROOT"]).resolve()
     py = os.environ["GSV_PYTHON"]
@@ -117,27 +174,11 @@ def main(model_dir, manifest, epochs):
         fail("학습하려면 문장이 4개 이상 필요해요. 데이터를 더 넣어 주세요.")
 
     opts = json.loads(os.environ.get("STUDIO_TRAIN_OPTS") or "{}")
-    s2_epochs = max(1, int(opts.get("epochs") or epochs))
-    s1_epochs = opts.get("epochs_gpt")
-    s1_epochs = max(2, round(s2_epochs * 15 / 8)) if s1_epochs is None else max(0, int(s1_epochs))
-    # both trainers only write weights on multiples of save_every, so round the
-    # epoch counts to a multiple: the last epoch is then always saved
-    s2_every = max(1, s2_epochs // min(s2_epochs, int(opts.get("saves_sovits") or 2)))
-    s2_epochs = s2_every * (s2_epochs // s2_every)
-    if s1_epochs:
-        s1_every = max(1, s1_epochs // min(s1_epochs, int(opts.get("saves_gpt") or 3)))
-        s1_epochs = s1_every * (s1_epochs // s1_every)
-    else:
-        s1_every = 0
-    batch = int(opts["batch"]) if opts.get("batch") else max(1, min(8, int(free_vram_gb() // 2)))
-    fp16 = opts.get("fp16", True) is not False
-    seed = int(opts["seed"]) if opts.get("seed") is not None else None
+    pl = plan(opts, epochs, len(clips), free_vram_gb())
+    s2_epochs, s1_epochs, s2_every, s1_every = pl["s2_epochs"], pl["s1_epochs"], pl["s2_every"], pl["s1_every"]
+    batch, fp16, seed = pl["batch"], pl["fp16"], pl["seed"]
     print(f"문장 {len(clips)}개 · SoVITS {s2_epochs}회 · GPT {s1_epochs}회 · batch {batch}"
           + ("" if fp16 else " · fp32") + (f" · seed {seed}" if seed is not None else ""), flush=True)
-    # each SoVITS log also draws spectrogram images, so log only a few times per epoch.
-    # The bucket sampler makes ~3x more (smaller) batches than clips/batch suggests.
-    s2_steps = 3 * -(-len(clips) // batch)
-    s2_log_every = max(2, min(100, s2_steps // 6))
 
     work = model_dir / "gsv"
     work.mkdir(parents=True, exist_ok=True)
@@ -168,6 +209,9 @@ def main(model_dir, manifest, epochs):
     # the trainers save into these log folders but do not create them themselves
     for d in (wav_dir, exp, exp / f"logs_s2_{VERSION}", exp / f"logs_s1_{VERSION}", sov_dir, gpt_dir, ck_dir):
         d.mkdir(parents=True, exist_ok=True)
+    # a resumed run (the app was closed mid-training) reports every saved result again, so start the list over
+    for f in ck_dir.glob("*.json"):
+        f.unlink()
 
     # dataset list in GPT-SoVITS format: path|speaker|lang|text
     lines = []
@@ -188,30 +232,37 @@ def main(model_dir, manifest, epochs):
     r = Runner(str(root), py, env)
     count = lambda d, pat="*": (lambda: len(list((exp / d).glob(pat))) / n if (exp / d).exists() else 0)
 
-    # ---- 1A: text -> phonemes + BERT features
-    r.run("GPT_SoVITS/prepare_datasets/1-get-text.py", {"bert_pretrained_dir": BERT},
-          lo=0, hi=5, stage="문장 분석", watch=count("3-bert"))
-    part = exp / "2-name2text-0.txt"
-    text_lines = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
-    if not "".join(text_lines):
-        fail("문장을 분석하지 못했어요. 받아쓴 문장이 비어 있지 않은지 확인해 주세요.")
-    (exp / "2-name2text.txt").write_text("\n".join(text_lines) + "\n", encoding="utf-8")
-    part.unlink()
-
-    # ---- 1B: hubert features + 32k wavs, then speaker vectors (Pro)
-    r.run("GPT_SoVITS/prepare_datasets/2-get-hubert-wav32k.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
-          lo=5, hi=15, stage="소리 특징 추출", watch=count("4-cnhubert"))
-    r.run("GPT_SoVITS/prepare_datasets/2-get-sv.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
-          lo=15, hi=18, stage="목소리 특징 추출", watch=count("7-sv_cn"))
-
-    # ---- 1C: semantic tokens
     s2_base = root / f"GPT_SoVITS/configs/s2{VERSION}.json"
-    r.run("GPT_SoVITS/prepare_datasets/3-get-semantic.py",
-          {"pretrained_s2G": PRE_S2G, "s2config_path": str(s2_base)}, lo=18, hi=22, stage="소리 토큰 만들기")
-    part = exp / "6-name2semantic-0.tsv"
-    sem = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
-    (exp / "6-name2semantic.tsv").write_text("\n".join(["item_name\tsemantic_audio"] + sem) + "\n", encoding="utf-8")
-    part.unlink(missing_ok=True)
+    prep_done = exp / "prep.done"   # set once 1A-1C finished: a resumed run skips them
+    if prep_done.exists():
+        print("이전에 분석해 둔 데이터를 그대로 써요.", flush=True)
+        emit(type="progress", pct=22, stage="데이터 분석")
+    else:
+        # ---- 1A: text -> phonemes + BERT features
+        r.run("GPT_SoVITS/prepare_datasets/1-get-text.py", {"bert_pretrained_dir": BERT},
+              lo=0, hi=5, stage="문장 분석", watch=count("3-bert"))
+        part = exp / "2-name2text-0.txt"
+        text_lines = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
+        if not "".join(text_lines):
+            fail("문장을 분석하지 못했어요. 받아쓴 문장이 비어 있지 않은지 확인해 주세요.")
+        (exp / "2-name2text.txt").write_text("\n".join(text_lines) + "\n", encoding="utf-8")
+        part.unlink()
+
+        # ---- 1B: hubert features + 32k wavs, then speaker vectors (Pro)
+        r.run("GPT_SoVITS/prepare_datasets/2-get-hubert-wav32k.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
+              lo=5, hi=15, stage="소리 특징 추출", watch=count("4-cnhubert"))
+        r.run("GPT_SoVITS/prepare_datasets/2-get-sv.py", {"cnhubert_base_dir": HUBERT, "sv_path": SV},
+              lo=15, hi=18, stage="목소리 특징 추출", watch=count("7-sv_cn"))
+
+        # ---- 1C: semantic tokens
+        r.run("GPT_SoVITS/prepare_datasets/3-get-semantic.py",
+              {"pretrained_s2G": PRE_S2G, "s2config_path": str(s2_base)}, lo=18, hi=22, stage="소리 토큰 만들기")
+        part = exp / "6-name2semantic-0.tsv"
+        sem = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
+        (exp / "6-name2semantic.tsv").write_text("\n".join(["item_name\tsemantic_audio"] + sem) + "\n", encoding="utf-8")
+        part.unlink(missing_ok=True)
+
+        prep_done.write_text("ok", encoding="utf-8")
 
     seen = set()
 
@@ -229,18 +280,7 @@ def main(model_dir, manifest, epochs):
         emit(type="checkpoint", name=name, pct=round(pct), path=str(path))
 
     # ---- SoVITS (timbre)
-    s2 = json.loads(s2_base.read_text(encoding="utf-8"))
-    s2["train"].update(batch_size=batch, epochs=s2_epochs, text_low_lr_rate=0.4, pretrained_s2G=start_s2g,
-                       log_interval=s2_log_every,
-                       pretrained_s2D=PRE_S2D, if_save_latest=True, if_save_every_weights=True,
-                       save_every_epoch=s2_every, gpu_numbers="0", grad_ckpt=False, lora_rank="32", fp16_run=fp16)
-    for k, ck in (("lr_sovits", "learning_rate"), ("text_low_lr_rate", "text_low_lr_rate"), ("seed", "seed")):
-        if opts.get(k) is not None:
-            s2["train"][ck] = opts[k]
-    s2["model"]["version"] = VERSION
-    s2["data"]["exp_dir"] = s2["s2_ckpt_dir"] = str(exp)
-    s2["save_weight_dir"] = str(sov_dir)
-    s2["name"], s2["version"] = EXP, VERSION
+    s2 = sovits_config(json.loads(s2_base.read_text(encoding="utf-8")), pl, opts, exp, sov_dir, start_s2g)
     emit(type="info", data={"lr_sovits": s2["train"]["learning_rate"], "lora_rank": s2["train"]["lora_rank"],
                             "text_low_lr_rate": s2["train"]["text_low_lr_rate"]})
     s2_cfg = work / "s2.json"
@@ -278,12 +318,18 @@ def main(model_dir, manifest, epochs):
             done = []
         return (max(done) if done else 0) / s2_epochs
 
-    r.run("GPT_SoVITS/s2_train.py", args=("--config", str(s2_cfg)), lo=22, hi=62,
-          stage="음색 익히기 (SoVITS)", watch=s2_progress, on_line=s2_line)
+    s2_done = exp / "s2.done"
+    if s2_done.exists():
+        print("음색 학습은 이미 끝나 있어요. 말투 학습부터 이어서 해요.", flush=True)
+    else:
+        # GPT-SoVITS picks up from the last save in logs_s2_* by itself when it finds one
+        r.run("GPT_SoVITS/s2_train.py", args=("--config", str(s2_cfg)), lo=22, hi=62,
+              stage="음색 익히기 (SoVITS)", watch=s2_progress, on_line=s2_line)
     s2_progress()
     sov_final = max(sov_dir.glob("*.pth"), key=lambda p: p.stat().st_mtime, default=None)
     if not sov_final:
         fail("SoVITS 학습 결과 파일이 만들어지지 않았어요.")
+    s2_done.write_text("ok", encoding="utf-8")
 
     # ---- GPT (speaking style / prosody)
     if not s1_epochs:   # the user chose to keep the base speaking style
@@ -294,18 +340,8 @@ def main(model_dir, manifest, epochs):
         emit(type="result", data={"sovits": str(sov_final), "gpt": final_gpt})
         emit(type="progress", pct=100, stage="완료")
         return
-    s1 = yaml.safe_load((root / "GPT_SoVITS/configs/s1longer-v2.yaml").read_text(encoding="utf-8"))
-    s1["train"].update(batch_size=batch, epochs=s1_epochs, save_every_n_epoch=s1_every, if_save_every_weights=True,
-                       if_save_latest=True, if_dpo=False, half_weights_save_dir=str(gpt_dir), exp_name=EXP,
-                       precision="16-mixed" if fp16 else "32")
-    if seed is not None:
-        s1["train"]["seed"] = seed
-    if opts.get("lr_gpt") is not None:
-        s1["optimizer"]["lr"] = opts["lr_gpt"]
-    s1["pretrained_s1"] = start_s1
-    s1["train_semantic_path"] = str(exp / "6-name2semantic.tsv")
-    s1["train_phoneme_path"] = str(exp / "2-name2text.txt")
-    s1["output_dir"] = str(exp / f"logs_s1_{VERSION}")
+    s1 = gpt_config(yaml.safe_load((root / "GPT_SoVITS/configs/s1longer-v2.yaml").read_text(encoding="utf-8")),
+                    pl, opts, exp, gpt_dir, start_s1)
     emit(type="info", data={"lr_gpt": s1["optimizer"]["lr"]})
     s1_cfg = work / "s1.yaml"
     s1_cfg.write_text(yaml.dump(s1, default_flow_style=False, allow_unicode=True), encoding="utf-8")

@@ -70,6 +70,8 @@ const S = {
   active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장이에요.', speed: 1.0, result: null, generating: false,
   playing: null, cache: {}, showReport: false, hover: null,
   cont: null, evalJobs: {}, confirm: null,   // cont: model id we continue training from
+  clean: { vocals: false, dereverb: false },   // recording cleanup before preparing (needs GPT-SoVITS)
+  setup: null, setupFound: null, setupAsk: false, setupPath: '',   // first-run checks (/api/setup)
   opts: loadOpts(),                          // engine id -> {setting key: value} changed under 고급 설정
 };
 function loadOpts() { try { return JSON.parse(localStorage.getItem('trainOpts') || '{}') || {}; } catch (e) { return {}; } }
@@ -89,6 +91,10 @@ async function loadAll() {
     api('/api/engines'), api('/api/datasets'), api('/api/models'), api('/api/settings'),
   ]);
   Object.assign(S, { engines, datasets, models, settings });
+  S.setup = await api('/api/setup').catch(() => S.setup);
+  // first run with nothing usable yet: start on the page that says what to set up
+  if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
+  S.booted = true;
   if (!S.model) {
     const ready = engines.find((e) => e.ready && e.id !== 'demo');
     S.model = (ready || engineById('demo') || engines[0]).id;
@@ -131,6 +137,17 @@ async function pollJobs() {
       }
     }
   }
+  if (S.setup && S.setup.job) {
+    const was = S.setup.job;
+    S.setup = await api('/api/setup').catch(() => S.setup);
+    changed = true;
+    if (!S.setup.job) {
+      const job = await api(`/api/jobs/${was.id}`).catch(() => null);
+      await loadAll();
+      if (job && job.status === 'done') toast('GPT-SoVITS를 설치했어요. 이제 학습할 수 있어요.');
+      else if (job && job.status === 'failed') toast(job.error || '설치하지 못했어요');
+    }
+  }
   for (const m of S.models) {
     if (!m.eval_job) continue;
     const job = await api(`/api/jobs/${m.eval_job}`).catch(() => null);
@@ -153,6 +170,32 @@ const A = {
   step: (n) => { S.step = Number(n); if (S.step === 2) ensureClips(); render(); },
   pickModel: (id) => { S.model = id; S.cont = null; render(); },
   clearCont: () => { S.cont = null; render(); },
+  findGsv: async () => {
+    S.setupFound = 'busy'; render();
+    try { S.setupFound = (await api('/api/setup/find')).found; } catch (e) { S.setupFound = null; fail(e); }
+    render();
+  },
+  useGsv: async (path) => {
+    path = path || S.setupPath;
+    if (!path.trim()) return toast('api_v2.py가 들어 있는 폴더 경로를 입력해 주세요.');
+    try {
+      const r = await api('/api/setup/gsv', { body: { path } });
+      Object.assign(S, { settings: r.settings, engines: r.engines, setupFound: null, setupPath: '' });
+      S.setup = await api('/api/setup');
+      if (!S.trainJob && engineById('gpt_sovits').ready) S.model = 'gpt_sovits';
+      toast('GPT-SoVITS를 연결했어요.'); render();
+    } catch (e) { fail(e); }
+  },
+  askDownload: (v) => { S.setupAsk = v !== 'no'; render(); },
+  startDownload: async () => {
+    try {
+      const job = await api('/api/setup/gsv/download', { method: 'POST', body: {} });
+      S.setupAsk = false; S.setup = { ...S.setup, job }; render();
+    } catch (e) { S.setupAsk = false; render(); fail(e); }
+  },
+  cancelSetup: async () => {
+    try { await api(`/api/jobs/${S.setup.job.id}/cancel`, { method: 'POST' }); S.setup = await api('/api/setup'); render(); toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어서 받아요.'); } catch (e) { fail(e); }
+  },
   cont: (arg) => {
     const [mid, n] = arg.split('|');
     const m = S.models.find((x) => x.id === mid);
@@ -177,6 +220,14 @@ const A = {
   },
   playEval: (arg) => { const [mid, file] = arg.split('|'); play(`/api/models/${mid}/eval/${file}`, 'ev:' + arg); },
   toggleDs: (id) => { S.picked.has(id) ? S.picked.delete(id) : S.picked.add(id); render(); },
+  toggleClean: (k) => { S.clean[k] = !S.clean[k]; render(); },
+  askReprep: (id) => { S.confirm = { id, what: 'reprep' }; S.clean.vocals = true; render(); },
+  doReprep: async (id) => {
+    try {
+      S.prepJobs[id] = await api(`/api/datasets/${id}/prepare`, { body: { clean: cleanSteps() } });
+      S.confirm = null; await refreshDatasets(); render();
+    } catch (e) { fail(e); }
+  },
   toggleUpload: () => { S.showUpload = !S.showUpload; render(); },
   pickArch: async (arch) => {
     try { S.custom.model = await api(`/api/models/${S.custom.model.id}`, { method: 'PATCH', body: { arch } }); render(); } catch (e) { fail(e); }
@@ -192,7 +243,7 @@ const A = {
   prepare: async () => {
     for (const d of pickedDs()) {
       if (d.status !== 'raw' || S.prepJobs[d.id]) continue;
-      try { S.prepJobs[d.id] = await api(`/api/datasets/${d.id}/prepare`, { method: 'POST' }); } catch (e) { fail(e); }
+      try { S.prepJobs[d.id] = await api(`/api/datasets/${d.id}/prepare`, { body: { clean: cleanSteps() } }); } catch (e) { fail(e); }
     }
     await refreshDatasets();
     render();
@@ -281,9 +332,18 @@ const A = {
     const known = new Set(S.datasets.map((d) => d.id));
     Object.assign(S, { view: 'tts', step: 3, model: m.engine, mode: 'train', trainJob: null, adv: true,
       cont: (m.continued_from && S.models.some((x) => x.id === m.continued_from.id)) ? m.continued_from.id : null,
-      epochs: st.epochs_sovits || st.epochs || S.epochs, trainName: m.name,
+      epochs: (m.options || {}).epochs || st.epochs_sovits || st.epochs || S.epochs, trainName: m.name,
       picked: new Set((m.datasets || []).filter((d) => known.has(d))) });
+    if (m.options) { const { epochs, ...rest } = m.options; S.opts[m.engine] = rest; saveOpts(); }   // same 고급 설정 as before
     render();
+  },
+  resume: async (mid) => {
+    try {
+      const r = await api(`/api/models/${mid}/resume`, { method: 'POST' });
+      await refreshModels();
+      Object.assign(S, { view: 'tts', step: 3, model: r.model.engine, trainJob: r.job });
+      toast('마지막으로 저장한 지점부터 이어서 학습해요.'); render();
+    } catch (e) { fail(e); }
   },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
   saveSettings: async () => {
@@ -544,6 +604,35 @@ function step1() {
     <button class="btn primary" data-act="next1" ${block ? 'disabled' : ''}>${direct && !S.picked.size ? '바로 써보기' : '이걸로 정리 시작하기'}</button></div></div>`;
 }
 
+// recording cleanup (before cutting): uses the separation models that come with GPT-SoVITS
+const cleanSteps = () => ['vocals', 'dereverb'].filter((k) => S.clean[k]);
+function cleanBox() {
+  const g = engineById('gpt_sovits');
+  const ok = g && g.ready;
+  const opt = (k, title, desc) => `<label class="cleanopt ${S.clean[k] && ok ? 'on' : ''}"><input type="checkbox" ${S.clean[k] && ok ? 'checked' : ''} ${ok ? '' : 'disabled'} data-act="toggleClean" data-arg="${k}">
+    <span><b>${title}</b><span class="small">${desc}</span></span></label>`;
+  return `<div class="cleanbox"><h3>녹음 다듬기 <span class="small">(선택)</span></h3>
+    <div class="cleanopts">${opt('vocals', '목소리만 남기기', '배경음악, TV 소리, 웅성거림을 빼요. 방송이나 영상에서 가져온 녹음이라면 켜 주세요.')}
+      ${opt('dereverb', '울림 줄이기', '욕실이나 빈방처럼 소리가 울리는 곳에서 녹음했다면 켜 주세요.')}</div>
+    <p class="small">${ok ? '조용한 곳에서 마이크로 녹음했다면 끄는 게 더 좋아요. 목소리가 살짝 깎일 수 있어요. 켜면 녹음 1시간에 몇 분이 더 걸려요.'
+      : 'GPT-SoVITS를 연결하면 쓸 수 있어요. 그 안에 들어 있는 분리 모델을 써요.'}</p></div>`;
+}
+
+// many clips marked noisy: offer to clean the recordings and prepare again
+function reprepNote(d) {
+  const cl = S.clips[d.id] || [];
+  const noisy = cl.filter((c) => c.flags.includes('noise')).length;
+  const g = engineById('gpt_sovits');
+  if (!cl.length || noisy / cl.length < 0.15 || !(g && g.ready) || S.prepJobs[d.id]) return '';
+  if (S.confirm && S.confirm.id === d.id && S.confirm.what === 'reprep') {
+    return `<div class="note warnnote"><span><b>${esc(d.name)}</b>을 다시 정리해요. 고친 글자와 ‘학습에 포함’ 선택은 처음으로 돌아가요.</span>
+      ${cleanBox()}<span class="row" style="gap:8px"><button class="btn primary sm" data-act="doReprep" data-arg="${d.id}" ${cleanSteps().length ? '' : 'disabled'}>다듬고 다시 정리</button>
+      <button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+  }
+  return `<div class="note"><span style="flex:1"><b>${esc(d.name)}</b>: 문장 ${cl.length}개 중 ${noisy}개에 잡음 표시가 있어요. 배경음악이나 잡음이 섞였다면 녹음을 다듬고 다시 정리해 보세요.</span>
+    <button class="btn sm" data-act="askReprep" data-arg="${d.id}">다듬고 다시 정리</button></div>`;
+}
+
 function step2() {
   const sel = pickedDs();
   if (!sel.length) return `<div class="empty">고른 데이터가 없어요. 1단계에서 데이터를 골라 주세요.</div>`;
@@ -561,7 +650,7 @@ function step2() {
     }).join('');
     const anyRunning = pending.some((d) => S.prepJobs[d.id]);
     prepCard = `<section class="card"><div><h2>자동으로 정리하기</h2><p class="sub">녹음을 문장 단위로 자르고, 받아쓰기를 하고, 잡음이 많거나 너무 짧은 문장을 표시해요. 처음에는 받아쓰기 모델을 불러오느라 조금 걸려요.</p></div>
-      ${rows}<div><button class="btn primary" data-act="prepare" ${anyRunning ? 'disabled' : ''}>${anyRunning ? '정리하는 중…' : '정리 시작'}</button></div></section>`;
+      ${rows}${anyRunning ? '' : cleanBox()}<div><button class="btn primary" data-act="prepare" ${anyRunning ? 'disabled' : ''}>${anyRunning ? '정리하는 중…' : '정리 시작'}</button></div></section>`;
   }
   const ready = sel.filter((d) => d.status === 'prepared');
   let clipCard = '';
@@ -591,7 +680,8 @@ function step2() {
           <button class="chip ${S.filter === 'warn' ? 'on' : ''}" aria-pressed="${S.filter === 'warn'}" data-act="filter" data-arg="warn">확인 필요 ${warnN}</button></div></div>
       ${loading ? '<div class="empty">문장을 불러오는 중…</div>' : rows || '<div class="empty">확인할 문장이 없어요.</div>'}
       ${shown.length > S.clipLimit ? `<div><button class="btn sm" data-act="more">더 보기 (${shown.length - S.clipLimit}개 남음)</button></div>` : ''}
-      <div class="small">학습에 쓸 문장 <b style="color:var(--ink)">${inc.length}</b>개 · ${fmtLen(inc.reduce((a, c) => a + c.dur, 0))}</div></section>`;
+      <div class="small">학습에 쓸 문장 <b style="color:var(--ink)">${inc.length}</b>개 · ${fmtLen(inc.reduce((a, c) => a + c.dur, 0))}</div>
+      ${ready.map(reprepNote).join('')}</section>`;
   }
   const canNext = !pending.length && ready.length;
   return `${prepCard}${clipCard}<div class="actions"><button class="btn" data-act="step" data-arg="1">이전 단계</button>
@@ -890,8 +980,8 @@ function trainProgress() {
       <div style="display:flex;flex-direction:column;gap:10px">${stages}</div>
       ${!done && !failed && !canceled ? liveTiles(j) : ''}
       ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났어요. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기</button></div>` : ''}
-      ${failed ? `<div class="banner bad"><span style="flex:1">${esc(j.error || '알 수 없는 문제')}</span><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
-      ${canceled ? `<div><button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
+      ${failed ? `<div class="banner bad"><span style="flex:1">${esc(j.error || '알 수 없는 문제')}</span>${resumeBtn(j)}<button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
+      ${canceled ? `<div class="row" style="gap:8px">${resumeBtn(j)}<button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${!done && !failed && !canceled ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
         ${j.status === 'running' ? '<button class="btn" data-act="jobAct" data-arg="pause">일시정지</button>' : ''}
         ${j.status === 'paused' ? '<button class="btn primary" style="height:44px" data-act="jobAct" data-arg="resume">이어서 학습</button>' : ''}
@@ -962,6 +1052,10 @@ function ttsPage() {
 
 const fmtMB = (mb) => (mb == null ? '' : mb >= 1024 ? `${(mb / 1024).toFixed(1)}GB` : `${mb}MB`);
 
+const canResume = (engineId) => !!(engineById(engineId) || {}).can_resume;
+const resumeBtn = (j) => (j.meta && j.meta.model_id && canResume(j.meta.engine)
+  ? `<button class="btn primary" data-act="resume" data-arg="${j.meta.model_id}" title="마지막으로 저장한 지점부터 다시 시작해요">이어서 하기</button>` : '');
+
 function modelsPage() {
   const total = S.models.reduce((a, m) => a + (m.size_mb || 0), 0);
   const rows = S.models.map((m) => {
@@ -986,7 +1080,8 @@ function modelsPage() {
       tail = `<span class="pill ${st[0]}">${st[1]}</span>
       ${m.status === 'training' && m.job_id ? `<button class="btn sm" data-act="watch" data-arg="${m.id}">진행 보기</button>` : ''}
       ${m.report ? `<button class="btn ghost sm" data-act="report" data-arg="${m.id}">학습 결과</button>` : ''}
-      ${retryable ? `<button class="btn sm" data-act="retry" data-arg="${m.id}">다시 학습</button>` : ''}
+      ${retryable && canResume(m.engine) ? `<button class="btn sm primary" data-act="resume" data-arg="${m.id}" title="마지막으로 저장한 지점부터 다시 시작해요">이어서 학습</button>` : ''}
+      ${retryable ? `<button class="btn ${canResume(m.engine) ? 'ghost ' : ''}sm" data-act="retry" data-arg="${m.id}">${canResume(m.engine) ? '처음부터 다시' : '다시 학습'}</button>` : ''}
       ${canTidy ? `<button class="btn ghost sm" data-act="askTidy" data-arg="${m.id}" title="쓰지 않는 중간 결과를 지워 공간을 확보해요">정리</button>` : ''}
       ${m.status === 'ready' && m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn ghost sm" data-act="exportModel" data-arg="${m.id}">내보내기</button>` : ''}
       ${m.status === 'ready' && m.source !== 'imported' ? `<button class="btn sm" data-act="toTry" data-arg="${m.id}">써보기</button>` : ''}
@@ -1000,12 +1095,51 @@ function modelsPage() {
     <section class="card">${rows || '<div class="empty">아직 모델이 없어요.</div>'}</section>`;
 }
 
+// ------------------------------------------------------------------ first-run setup
+const LAMP = { ok: 'ok', warn: 'warn', todo: 'bad' };
+function setupCard(where) {
+  const st = S.setup;
+  if (!st) return '';
+  const todo = st.checks.some((c) => c.state === 'todo');
+  if (where === 'home' && !todo && !st.job) return '';
+  const rows = st.checks.map((c) => `<div class="chk"><span class="pill ${LAMP[c.state]}">${esc(c.title)}</span><span class="small">${esc(c.detail)}</span></div>`).join('');
+  return `<section class="card setup"><h2>${todo ? '시작하기 전에 준비할 게 하나 있어요' : '이 PC 준비 상태'}</h2>
+    <div class="checks">${rows}</div>${todo || st.job ? gsvSetup() : ''}</section>`;
+}
+function gsvSetup() {
+  const st = S.setup, j = st.job;
+  if (j) {
+    const pct = Math.floor(j.pct || 0);
+    return `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>GPT-SoVITS 설치 중</b><span class="small">${esc(j.stage || '')}</span></div>
+      <div class="bar mid" style="--fill:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"></div>
+      <div class="row" style="justify-content:space-between"><span class="small">창을 닫아도 받은 부분은 남아서 다음에 이어 받아요. 그동안 데이터 정리는 해 둘 수 있어요.</span>
+        <button class="btn sm" data-act="cancelSetup">멈추기</button></div></div>`;
+  }
+  const found = S.setupFound;
+  const list = found === 'busy' ? '<p class="small">찾는 중…</p>'
+    : Array.isArray(found) ? (found.length ? found.map((f) => `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column;min-width:0"><b class="path">${esc(f.path)}</b><span class="small">${esc(f.note)}</span></span>
+        <button class="btn sm ${f.ready ? 'primary' : ''}" data-act="useGsv" data-arg="${esc(f.path)}" ${f.ready ? '' : 'disabled'}>이 폴더 쓰기</button></div>`).join('')
+      : '<p class="small">이 PC에서 찾지 못했어요. 설치한 곳을 알고 있다면 아래에 직접 입력해 주세요.</p>') : '';
+  const ask = S.setupAsk ? `<div class="note warnnote"><span>
+      공식 배포 파일 <b>${esc(st.package.name)}</b>(${st.package.gb}GB)을 <b>${esc(st.default_dest)}</b>에 내려받아 풀어요.
+      풀고 나면 20GB 정도를 차지하고, 인터넷 속도에 따라 30분에서 몇 시간 걸려요.</span>
+      <span class="row"><button class="btn primary sm" data-act="startDownload">내려받기 시작</button><button class="btn sm" data-act="askDownload" data-arg="no">취소</button></span></div>` : '';
+  return `<div class="setup-ways">
+    <div class="way"><h3>이미 설치했다면</h3><p class="small">GPT-SoVITS 폴더(api_v2.py가 있는 곳)를 연결해요.</p>
+      <div class="row"><button class="btn" data-act="findGsv">설치된 폴더 찾기</button></div>${list}
+      <div class="row"><input class="field" id="setup-path" data-input="setupPath" data-enter="useGsv" value="${esc(S.setupPath)}" placeholder="예: C:\\GPT-SoVITS-v2pro-20250604"><button class="btn" data-act="useGsv">연결</button></div></div>
+    <div class="way"><h3>처음이라면</h3><p class="small">공식 통합 패키지를 내려받아 바로 쓸 수 있게 풀어 둬요. 따로 설치할 건 없어요.</p>
+      <div class="row"><button class="btn primary" data-act="askDownload">내려받아 설치하기 (${st.package.gb}GB)</button></div>${ask}
+      <p class="small">기다리는 동안 ‘데모 엔진’으로 데이터 정리부터 써보기까지 흐름을 미리 해 볼 수 있어요.</p></div></div>`;
+}
+
 function settingsPage() {
   const s = S.settings || { engines: { gpt_sovits: {} } };
   const g = s.engines.gpt_sovits || {};
   const engRows = S.engines.map((e) => `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column"><b>${esc(e.name)}</b><span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span></span>
     <span class="pill ${e.ready ? 'ok' : ''}">${e.ready ? '사용 가능' : '준비 안 됨'}</span></div>`).join('');
   return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요.</p></div>
+    ${setupCard('settings')}
     <section class="card"><h2>모델 엔진</h2>${engRows}</section>
     <section class="card"><h2>GPT-SoVITS 연결</h2>
       <p class="sub" style="margin:0">GPT-SoVITS를 설치한 폴더(api_v2.py가 있는 곳)를 알려 주면 빠른 복제를 쓸 수 있어요. 통합 패키지라면 그 안의 runtime 폴더를 자동으로 써요.</p>
@@ -1024,6 +1158,7 @@ function soonPage(title, what) {
 function homePage() {
   const card = (v, icon, t, d) => `<button class="pick" data-act="view" data-arg="${v}" style="min-height:140px"><span class="title" style="color:var(--accent)">${icon}<span style="color:var(--ink)">${t}</span></span><span class="desc">${d}</span></button>`;
   return `<div><h1>무엇을 만들고 싶으세요?</h1><p class="lead">만들고 싶은 모델을 고르면 단계별로 안내해 드려요.</p></div>
+    ${setupCard('home')}
     <div class="grid-cards">${card('llm', I.chat, 'LLM · 대화 모델', '내 말투나 업무에 맞는 대화 모델 (준비 중)')}${card('stt', I.mic, 'STT · 음성 인식', '내 목소리나 전문 용어를 잘 알아듣는 받아쓰기 (준비 중)')}${card('tts', I.speaker, 'TTS · 음성 합성', '내 목소리로 말하는 모델')}</div>`;
 }
 
@@ -1075,6 +1210,7 @@ document.addEventListener('input', (ev) => {
   const t = ev.target, k = t.dataset.input;
   if (k === 'text') { S.text = t.value; const c = document.getElementById('speak-count'); if (c) c.textContent = `${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기`; }
   else if (k === 'trainName') S.trainName = t.value;
+  else if (k === 'setupPath') S.setupPath = t.value;
   else if (k === 'opt') setOpt(t.dataset.arg, t.value, false);
 });
 document.addEventListener('change', async (ev) => {

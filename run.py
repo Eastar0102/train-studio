@@ -33,7 +33,8 @@ def may_close(window=None):
         return True
     names = "\n".join("· " + j.title for j in act[:4])
     msg = (f"아직 진행 중인 작업이 있어요.\n{names}\n\n"
-           "지금 닫으면 작업이 멈추고, 학습은 처음부터 다시 해야 해요. 그래도 닫을까요?")
+           "지금 닫으면 작업이 멈춰요. 학습은 다음에 ‘내 모델’에서 ‘이어서 학습’을 누르면 "
+           "마지막으로 저장한 지점부터 다시 할 수 있어요. 그래도 닫을까요?")
     if os.name == "nt":
         import ctypes
         MB_YESNO, MB_ICONWARNING, MB_DEFBUTTON2, MB_TOPMOST, IDYES = 0x4, 0x30, 0x100, 0x40000, 6

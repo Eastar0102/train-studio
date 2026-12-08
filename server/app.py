@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import advice, audio, config, weights
+from . import advice, audio, config, setup, weights
 from .engines import ENGINES
 from .jobs import manager
 from .store import inside, new_id, read_json, safe_name, write_json
@@ -144,6 +144,68 @@ def put_settings(patch: dict):
     return config.save_settings(patch)
 
 
+# ------------------------------------------------------------------ first-run setup
+@app.get("/api/setup")
+def setup_status():
+    g = gpu_info()
+    engs = engines()
+    pkg = setup.gsv_package(g)
+    job = next((j for j in manager.list() if j["kind"] == "setup" and j["status"] in ("queued", "running", "paused")), None)
+    return {"checks": setup.checks(g, engs), "package": pkg, "job": job,
+            "default_dest": str(config.HOME / "engines")}
+
+
+@app.get("/api/setup/find")
+def setup_find():
+    base = ENGINES["gpt_sovits"].BASE.values()
+    out = []
+    for f in setup.find_gsv():
+        missing = [Path(b).name for b in base if not (Path(f) / b).exists()]
+        out.append({"path": f, "ready": not missing,
+                    "note": "바로 쓸 수 있어요" if not missing else "v2Pro 기본 모델이 없어요: " + ", ".join(missing)})
+    return {"found": sorted(out, key=lambda x: not x["ready"])}
+
+
+class UseGsv(BaseModel):
+    path: str
+
+
+@app.post("/api/setup/gsv")
+def setup_use(req: UseGsv):
+    p = Path(req.path.strip().strip('"'))
+    if not setup.is_gsv_folder(p):
+        err(400, "이 폴더에서 GPT-SoVITS(api_v2.py)를 찾지 못했어요. api_v2.py가 들어 있는 폴더를 골라 주세요.")
+    s = config.save_settings({"engines": {"gpt_sovits": {"path": str(p.resolve())}}})
+    return {"settings": s, "engines": engines()}
+
+
+class DownloadGsv(BaseModel):
+    dest: Optional[str] = None
+
+
+@app.post("/api/setup/gsv/download")
+def setup_download(req: DownloadGsv):
+    if any(j["kind"] == "setup" and j["status"] in ("queued", "running", "paused") for j in manager.list()):
+        err(400, "이미 내려받는 중이에요.")
+    pkg = setup.gsv_package(gpu_info())
+    dest = Path(req.dest or config.HOME / "engines")
+    dest.mkdir(parents=True, exist_ok=True)
+    have = sum(f.stat().st_size for f in dest.glob("*.part")) / 1024 ** 3
+    free = shutil.disk_usage(dest).free / 1024 ** 3
+    need = pkg["gb"] * 2.4 - have   # the archive, plus what it unpacks to
+    if free < need:
+        err(400, f"저장 공간이 부족해요. 내려받고 풀려면 {need:.0f}GB 정도가 필요한데 {free:.0f}GB만 남았어요. "
+                 "다른 드라이브의 폴더를 고르거나 공간을 비워 주세요.")
+
+    def done(job):
+        if job.status == "done" and (job.result or {}).get("path"):
+            config.save_settings({"engines": {"gpt_sovits": {"path": job.result["path"]}}})
+
+    job = manager.submit("setup", "GPT-SoVITS 설치", ["-m", "server.workers.gsv_download", pkg["url"], str(dest)],
+                         meta={"package": pkg["name"]}, on_done=done)
+    return job.public()
+
+
 # ------------------------------------------------------------------ datasets
 def ds_dir(ds_id):
     d = config.DATASETS / safe_name(ds_id)
@@ -242,12 +304,38 @@ def delete_dataset(ds_id: str):
     return {"ok": True, "freed_mb": freed, "models_kept": len(users)}
 
 
+CLEAN_STEPS = {"vocals": "목소리만 남기기", "dereverb": "울림 줄이기"}
+
+
+class PrepReq(BaseModel):
+    clean: List[str] = []    # recording cleanup before cutting: vocals, dereverb (in that order)
+
+
+def clean_env(steps):
+    """The cleanup runs in GPT-SoVITS's own Python with the separation models it ships with."""
+    if not steps:
+        return {}
+    eng = ENGINES["gpt_sovits"]
+    st = config.load_settings()
+    root = eng._root(st)
+    if not eng.status(st)["ready"]:
+        err(400, "녹음 다듬기에는 GPT-SoVITS가 필요해요. 설정에서 먼저 연결해 주세요.")
+    from .workers.uvr_clean import MODELS
+    missing = [MODELS[x] for x in steps if not (root / "tools/uvr5/uvr5_weights" / MODELS[x]).exists()]
+    if missing:
+        err(400, "GPT-SoVITS 폴더에 녹음 다듬기 모델이 없어요: " + ", ".join(missing))
+    return {"GSV_ROOT": str(root), "GSV_PYTHON": eng._python(st, root)}
+
+
 @app.post("/api/datasets/{ds_id}/prepare")
-def prepare(ds_id: str):
+def prepare(ds_id: str, body: Optional[PrepReq] = None):
     d = ds_dir(ds_id)
     meta = read_json(d / "dataset.json")
     if not meta["files"]:
         err(400, "먼저 녹음 파일을 올려 주세요")
+    steps = [x for x in CLEAN_STEPS if x in ((body and body.clean) or [])]
+    env = clean_env(steps)
+    meta["clean"] = steps
 
     def done(job):
         m = read_json(d / "dataset.json")
@@ -257,7 +345,7 @@ def prepare(ds_id: str):
         write_json(d / "dataset.json", m)
 
     job = manager.submit("prepare", f"정리: {meta['name']}", ["-m", "server.workers.prep", ds_id],
-                         meta={"dataset_id": ds_id}, on_done=done)
+                         meta={"dataset_id": ds_id}, on_done=done, env={**env, "STUDIO_CLEAN": ",".join(steps)})
     meta.update(status="preparing", prepare_job=job.id)
     write_json(d / "dataset.json", meta)
     return job.public()
@@ -577,10 +665,16 @@ def train(req: TrainReq):
         shutil.rmtree(d)
         err(400, "학습에 쓸 문장이 없어요. 데이터를 정리했는지 확인해 주세요.")
     write_json(d / "train_clips.json", clips)
-    opts = eng.clean_options({"epochs": req.epochs, **(req.options or {})})
-    m["options"] = opts
-    spec = eng.train_job(d, d / "train_clips.json", {"epochs": opts.get("epochs", req.epochs), "base": base,
-                                                     "options": opts})
+    m["options"] = eng.clean_options({"epochs": req.epochs, **(req.options or {})})
+    job = submit_training(eng, d, m, base)
+    return {"model": m, "job": job.public()}
+
+
+def submit_training(eng, d, m, base):
+    """Queue the training of model m (folder d). Also used to resume one: the worker then reuses what it saved."""
+    opts = m.get("options") or {"epochs": 8}
+    spec = eng.train_job(d, d / "train_clips.json", {"epochs": opts.get("epochs", 8), "base": base, "options": opts})
+    mid = m["id"]
 
     def done(job):
         mm = read_json(d / "model.json")
@@ -588,16 +682,43 @@ def train(req: TrainReq):
         mm["checkpoints"] = job.checkpoints
         mm["report"] = build_report(job, mm, d)
         write_json(d / "model.json", mm)
-        if job.status == "done" and req.engine in ("gpt_sovits", "demo"):
+        if job.status == "done" and m["engine"] in ("gpt_sovits", "demo"):
             start_evaluation(mid)
 
     m["status"] = "training"
     write_json(d / "model.json", m)
-    job = manager.submit("train", f"학습: {req.name}", spec["args"], meta={"model_id": mid, "engine": req.engine},
+    job = manager.submit("train", f"학습: {m['name']}", spec["args"], meta={"model_id": mid, "engine": m["engine"]},
                          on_done=done, before=eng.before_train,
                          cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
     m["job_id"] = job.id
     write_json(d / "model.json", m)
+    return job
+
+
+@app.post("/api/models/{mid}/resume")
+def resume_training(mid: str):
+    """Carry on a training that stopped (app closed, failed, or stopped by hand) from its last save."""
+    d = model_dir(mid)
+    m = read_json(d / "model.json")
+    eng = ENGINES.get(m.get("engine"))
+    if m.get("status") not in ("interrupted", "failed", "canceled") or m.get("source") != "train":
+        err(400, "멈춘 학습만 이어서 할 수 있어요.")
+    if not eng or not getattr(eng, "can_resume", False) or not (d / "train_clips.json").exists():
+        err(400, "이 모델은 이어서 학습할 수 없어요. ‘다시 학습’으로 처음부터 해 주세요.")
+    if not eng.info(config.load_settings())["can_train"]:
+        err(400, f"{eng.name}: {eng.info(config.load_settings())['note']}")
+    base = None
+    if m.get("base_model"):
+        base = read_json(config.MODELS / safe_name(m["base_model"]) / "model.json")
+        if not base:
+            err(400, "이어서 학습을 시작했던 원래 모델이 지워져서 이어서 할 수 없어요. ‘다시 학습’으로 처음부터 해 주세요.")
+    need = getattr(eng, "disk_gb", 0)
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if free < need:
+        err(400, f"저장 공간이 부족해요. {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+    m["resumed"] = (m.get("resumed") or 0) + 1
+    m.pop("report", None)
+    job = submit_training(eng, d, m, base)
     return {"model": m, "job": job.public()}
 
 

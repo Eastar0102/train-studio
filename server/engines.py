@@ -23,6 +23,7 @@ class Engine:
     rec_min = 10          # minutes of speech recommended for good training
     vram_gb = 8           # rough GPU memory needed for training
     can_train = can_clone = False
+    can_resume = False    # a stopped training can carry on from its last save (the worker reuses its folder)
     has_base = False      # can speak with the untrained base model, for before/after comparison
     license_note = ""
     train_time = "데이터 양에 따라 다름"
@@ -63,7 +64,7 @@ class Engine:
             "rec_min": self.rec_min, "vram_gb": self.vram_gb, "fits_gpu": fit,
             "can_train": self.can_train and st["ready"], "can_clone": self.can_clone and st["ready"],
             "ready": st["ready"], "note": st["note"], "license": self.license_note,
-            "has_base": self.has_base, "train_time": self.train_time, "stages": self.stages,
+            "has_base": self.has_base, "can_resume": self.can_resume, "train_time": self.train_time, "stages": self.stages,
             "planned": isinstance(self, Planned), "options": self.train_options,
         }
 
@@ -83,7 +84,7 @@ class DemoEngine(Engine):
     desc = "실제 음성을 만들지는 않아요. 데이터 정리부터 학습, 체크포인트, 써보기까지 흐름을 확인하는 용도예요."
     tags = ["설치 필요 없음", "흐름 확인용"]
     rec_min, vram_gb = 1, 0
-    can_train = can_clone = has_base = True
+    can_train = can_clone = has_base = can_resume = True
     train_time = "약 30초 (데모)"
     stages = [["데이터 준비", 0, 10], ["음색 익히기", 10, 80], ["발음 다듬기", 80, 100]]
     train_options = [
@@ -129,7 +130,7 @@ class GPTSoVITS(Engine):
     desc = "적은 데이터로도 목소리를 잘 따라 해요. 처음이라면 이 모델이 무난해요."
     tags = ["한국어", "빠른 복제 가능", "적은 데이터"]
     rec_min, vram_gb = 10, 8
-    can_clone = can_train = has_base = True
+    can_clone = can_train = has_base = can_resume = True
     license_note = "MIT"
     train_time = "약 10~40분 (데이터 양에 따라)"
     disk_gb = 3   # checkpoints plus the features GPT-SoVITS extracts while training

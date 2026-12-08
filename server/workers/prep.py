@@ -3,8 +3,11 @@
 python -m server.workers.prep <dataset_id>
 """
 import json
+import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import soundfile as sf
@@ -29,6 +32,40 @@ def load_whisper(name):
     return WhisperModel(name, device="cpu", compute_type="int8"), "CPU"
 
 
+CLEAN_LABEL = {"vocals": "목소리만 남기는 중", "dereverb": "울림 줄이는 중"}
+
+
+def clean_all(ds_dir, raw_files, steps, total_sec):
+    """Run the recording cleanup on every file (kept in clean/, so preparing again does not redo it)."""
+    root, py = os.environ["GSV_ROOT"], os.environ["GSV_PYTHON"]
+    script = str(Path(__file__).with_name("uvr_clean.py"))
+    out_dir = ds_dir / "clean"
+    out_dir.mkdir(exist_ok=True)
+    tag = "-".join(steps)
+    print(f"녹음 다듬기: {', '.join(steps)}", flush=True)
+    done, out = 0.0, {}
+    for f in raw_files:
+        dst = out_dir / f"{f['name']}.{tag}.wav"
+        emit(type="progress", pct=1 + 38 * done / total_sec,
+             stage=f"녹음 다듬기 ({' → '.join(CLEAN_LABEL[s] for s in steps)}): {f['name']}")
+        if not dst.exists():
+            p = subprocess.run([py, "-s", script, root, str(ds_dir / "raw" / f["name"]), str(dst), ",".join(steps)],
+                               cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            tail = (p.stdout + p.stderr).strip()
+            print(tail[-1500:], flush=True)
+            if p.returncode != 0 or not dst.exists():
+                low = tail.lower()
+                emit(type="error", message="그래픽카드 메모리가 부족해서 녹음을 다듬지 못했어요. 다른 프로그램을 닫고 다시 해 보세요."
+                     if "out of memory" in low else
+                     f"‘{f['name']}’ 녹음을 다듬지 못했어요. ‘다듬기 없이’ 다시 정리하거나 아래 기록을 확인해 주세요.")
+                sys.exit(1)
+        out[f["name"]] = dst
+        done += f["dur"]
+    return out
+
+
 def main(ds_id):
     settings = config.load_settings()
     ds_dir = config.DATASETS / ds_id
@@ -45,15 +82,19 @@ def main(ds_id):
     for old in clips_dir.glob("*.wav"):
         old.unlink()
 
-    emit(type="progress", pct=1, stage="받아쓰기 모델 준비")
+    steps = [x for x in os.environ.get("STUDIO_CLEAN", "").split(",") if x]
+    sources = clean_all(ds_dir, raw_files, steps, total_sec) if steps else {}
+    lo = 40 if steps else 2       # with cleanup, cutting and transcribing take the rest of the bar
+
+    emit(type="progress", pct=lo - 1, stage="받아쓰기 모델 준비")
     model, where = load_whisper(settings["whisper_model"])
     print(f"받아쓰기 모델: {settings['whisper_model']} ({where})")
 
     clips, done_sec = [], 0.0
     for fi, f in enumerate(raw_files):
-        src = ds_dir / "raw" / f["name"]
+        src = sources.get(f["name"]) or ds_dir / "raw" / f["name"]
         wav = work / f"{fi:03d}.wav"
-        emit(type="progress", pct=2 + 96 * done_sec / total_sec, stage=f"소리 변환: {f['name']}")
+        emit(type="progress", pct=lo + (98 - lo) * done_sec / total_sec, stage=f"소리 변환: {f['name']}")
         to_wav(src, wav)
         y, sr = sf.read(str(wav), dtype="float32")
         # Hand Whisper decoded 16 kHz samples instead of a path, so it never goes through
@@ -83,7 +124,7 @@ def main(ds_id):
                 "text": text, "flags": flags, "snr": round(snr, 1), "score": round(seg.avg_logprob, 3),
                 "include": not any(x in flags for x in ("short", "long", "noise", "clip", "empty")),
             })
-            emit(type="progress", pct=2 + 96 * (done_sec + seg.end) / total_sec,
+            emit(type="progress", pct=lo + (98 - lo) * (done_sec + seg.end) / total_sec,
                  stage=f"자르고 받아쓰는 중: {f['name']} ({len(clips)}문장)")
         done_sec += f["dur"]
 

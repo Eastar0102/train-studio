@@ -29,8 +29,17 @@ def main(model_dir, manifest, epochs):
                             "steps": steps, "gpu_name": "없음 (흉내만 내요)"})
     rnd = random.Random(len(clips))
     marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}
-    for i in range(1, steps + 1):
-        time.sleep(0.005 if os.environ.get("STUDIO_DEMO_FAST") else 0.15)   # fast mode for automated tests
+    # resumed after a stop: report what was saved, then carry on after the last save (like a real trainer)
+    start = 1
+    for i, name in marks.items():
+        p = ck_dir / f"step{i:04d}.json"
+        if p.exists():
+            emit(type="checkpoint", name=name, pct=round(i / steps * 100), path=str(p))
+            start = i + 1
+    if start > 1:
+        print(f"저장해 둔 {start - 1}단계부터 이어서 해요.")
+    for i in range(start, steps + 1):
+        time.sleep(float(os.environ.get("STUDIO_DEMO_STEP") or (0.005 if os.environ.get("STUDIO_DEMO_FAST") else 0.15)))   # fast mode for automated tests
         pct = i / steps * 100
         stage = "데이터 준비" if pct <= 10 else "음색 익히기" if pct <= 80 else "발음 다듬기"
         loss = 2.4 * (0.985 ** i) + 0.3
