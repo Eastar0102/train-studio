@@ -198,6 +198,7 @@ const A = {
     } catch (e) { fail(e); }
   },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
+  scrollTo: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   mfAsk: (eid) => { S.confirm = { id: eid, what: 'mfget' }; render(); },
   mfAskDelete: (eid) => { S.confirm = { id: eid, what: 'mfdel' }; render(); },
   mfGoto: (eid) => {

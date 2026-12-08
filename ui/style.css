@@ -349,3 +349,6 @@ table.kv.sttex th { width: auto; }
 
 /* ---------------------------------------------------------------- model files (settings) */
 .mfile { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-panel); }
+.enggroup { display: flex; flex-direction: column; gap: 8px; }
+.enggroup + .enggroup { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.enggroup h3 { margin: 0; }

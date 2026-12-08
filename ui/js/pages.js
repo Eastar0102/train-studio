@@ -121,31 +121,55 @@ function modelFilesCard() {
       body = `<div class="row"><span class="small">아직 받지 않았어요</span><span style="flex:1"></span>
         <button class="btn sm" data-act="mfAsk" data-arg="${f.id}">내려받기 (약 ${f.gb}GB)</button></div>`;
     }
-    return `<div class="mfile" id="mf-${f.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(f.name)}</b>${lic}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span></div>${body}</div>`;
+    const e = engineById(f.id) || {};
+    return `<div class="mfile" id="mf-${f.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(f.name)}</b><span class="tag">${(e.kind || 'tts').toUpperCase()}</span>${lic}</div>
+      ${e.desc ? `<span class="small">${esc(e.desc)}</span>` : ''}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span>${body}</div>`;
   }).join('');
   const total = list.reduce((a, f) => a + (f.size_mb || 0), 0);
-  return `<section class="card"><h2>모델 파일 미리 받기</h2>
-    <p class="sub" style="margin:0">아직 학습 스튜디오에 연결하지 않은 TTS 모델의 공식 파일이에요. 미리 받아 두면 연결된 뒤 바로 쓸 수 있어요. 받기만 하고 파일을 열거나 실행하지는 않아요.${total ? ` 지금 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p>
+  return `<section class="card" id="set-soon"><h2>곧 연결할 모델</h2>
+    <p class="sub" style="margin:0">아직 학습과 말하기를 연결하지 않은 모델이에요. 공식 파일을 미리 받아 두면 연결된 뒤 바로 쓸 수 있어요. 받기만 하고 파일을 열거나 실행하지는 않아요.${total ? ` 지금 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p>
     ${rows}</section>`;
+}
+
+// connected engines, grouped by what they do; each says what to do when it is not usable yet
+const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'] };
+function engineRow(e) {
+  let pill = ['ok', '사용 가능'], action = '';
+  if (!e.ready && e.id === 'gpt_sovits') {
+    pill = ['warn', '연결 필요'];
+    action = '<button class="btn ghost sm" data-act="scrollTo" data-arg="set-gsv">연결하러 가기</button>';
+  } else if (!e.ready && e.kind === 'stt') {
+    const j = S.stt.install, busy = j && ['queued', 'running'].includes(j.status);
+    pill = ['warn', busy ? '설치 중' : '학습 도구 필요'];
+    action = busy ? '' : '<button class="btn ghost sm" data-act="sttInstall">학습 도구 설치</button>';
+  } else if (!e.ready) pill = ['', '준비 안 됨'];
+  return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column;gap:4px">
+      <span class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(e.name)}</b>${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
+      <span class="small">${esc(e.desc)}</span>
+      <span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span></span>
+    ${action}<span class="pill ${pill[0]}">${pill[1]}</span></div>`;
 }
 
 function settingsPage() {
   const s = S.settings || { engines: { gpt_sovits: {} } };
   const g = s.engines.gpt_sovits || {};
-  const engRows = S.engines.map((e) => `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column"><b>${esc(e.name)}</b><span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span></span>
-    <span class="pill ${e.ready ? 'ok' : ''}">${e.ready ? '사용 가능' : '준비 안 됨'}</span></div>`).join('');
+  const groups = Object.entries(KIND).map(([kind, [title, about]]) => {
+    const list = S.engines.filter((e) => !e.planned && (e.kind || 'tts') === kind);
+    return list.length ? `<div class="enggroup"><h3>${title}</h3><p class="small" style="margin:0">${about}</p>${list.map(engineRow).join('')}</div>` : '';
+  }).join('');
   return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요.</p></div>
     ${setupCard('settings')}
-    <section class="card"><h2>모델 엔진</h2>${engRows}</section>
-    ${modelFilesCard()}
-    <section class="card"><h2>GPT-SoVITS 연결</h2>
-      <p class="sub" style="margin:0">GPT-SoVITS를 설치한 폴더(api_v2.py가 있는 곳)를 알려 주면 빠른 복제를 쓸 수 있어요. 통합 패키지라면 그 안의 runtime 폴더를 자동으로 써요.</p>
-      <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\\GPT-SoVITS"></label>
+    <section class="card"><h2>모델 엔진</h2><p class="sub" style="margin:0">지금 학습하고 쓸 수 있는 엔진이에요. 아직 연결하지 않은 모델은 아래 ‘곧 연결할 모델’에 있어요.</p>${groups}</section>
+    <section class="card" id="set-gsv"><h2>GPT-SoVITS 연결 <span class="small">(TTS)</span></h2>
+      <p class="sub" style="margin:0">GPT-SoVITS를 설치한 폴더(api_v2.py가 있는 곳)를 알려 주면 빠른 복제와 학습을 쓸 수 있어요. 통합 패키지라면 그 안의 runtime 폴더를 자동으로 써요.</p>
+      <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\GPT-SoVITS"></label>
         <label>파이썬 경로 (비워 두면 자동)<input class="field" style="height:40px" id="set-sovits-py" value="${esc(g.python)}" placeholder="자동"></label></div></section>
-    <section class="card"><h2>받아쓰기</h2>
+    <section class="card"><h2>받아쓰기 <span class="small">(데이터 정리 · STT)</span></h2>
+      <p class="sub" style="margin:0">녹음을 문장으로 자르고 받아쓸 때 쓰는 모델과 언어예요. STT 탭에서 학습한 모델로 바꿀 수도 있어요.</p>
       <div class="form"><label>받아쓰기 모델<input class="field" style="height:40px" id="set-whisper" value="${esc(s.whisper_model)}"></label>
         <label>언어<select class="field" style="height:40px" id="set-lang">${[['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']].map(([v, t]) => `<option value="${v}" ${s.language === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div></section>
-    <div class="actions"><div class="right"><button class="btn primary" data-act="saveSettings">저장</button></div></div>`;
+    <div class="actions"><div class="right"><span class="small">GPT-SoVITS 연결과 받아쓰기 설정을 저장해요</span><button class="btn primary" data-act="saveSettings">저장</button></div></div>
+    ${modelFilesCard()}`;
 }
 
 function soonPage(title, what) {
