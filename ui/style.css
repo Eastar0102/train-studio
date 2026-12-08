@@ -355,3 +355,13 @@ table.kv.sttex th { width: auto; }
 .parts { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .part { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg, #fff); }
 .part .num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; }
+/* 모델 다운로드: a card per model */
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.mcard { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-panel, 12px); background: var(--panel, #fff); }
+.mcard.ready { border-color: var(--line); }
+.mcard.todo { background: var(--well); }
+.mcard .row { align-items: center; gap: 8px; }
+.manage summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.manage[open] summary { margin-bottom: 8px; }
+.manage { display: flex; flex-direction: column; gap: 8px; }
+.manage .part + .part { margin-top: 8px; }

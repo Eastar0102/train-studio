@@ -1086,6 +1086,37 @@ def stt_install():
                           meta={"packages": pins}).public()
 
 
+# ------------------------------------------------------------------ getting a model ready: one button per model
+@app.post("/api/engines/{eid}/prepare")
+def prepare_engine(eid: str):
+    """Start everything this model still needs on this PC, in order: its files, then its own environment
+    (or the GPT-SoVITS package, or Whisper's training tools). Each part is its own resumable job."""
+    eng = ENGINES.get(eid)
+    if not eng or getattr(eng, "planned", False):
+        err(404, "준비할 수 있는 모델이 아니에요")
+    if eid == "gpt_sovits":
+        running = next((j for j in manager.list() if j["kind"] == "setup" and j["status"] in ("queued", "running", "paused")), None)
+        return {"jobs": [running or setup_download(DownloadGsv())]}
+    if eid == "whisper":
+        return {"jobs": [stt_install()]}
+    need = 0.0
+    if eng.files and engine_files.state(eng.files)[0] != "ready" and not _mf_job(eng.files):
+        need += engine_files.CATALOG[eng.files]["gb"] - engine_files.disk_mb(eng.files) / 1024
+    if eng.env and envs.state(eng.env) != "ready" and not _env_job(eng.env):
+        need += envs.SPECS[eng.env]["gb"]
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if need and free < need + 1:
+        err(400, f"저장 공간이 부족해요. {need:.1f}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+    jobs = []
+    if eng.files and engine_files.state(eng.files)[0] != "ready":
+        jobs.append(download_model_files(eng.files))
+    if eng.env and envs.state(eng.env) != "ready":
+        jobs.append(_env_job(eng.env) or install_env(eng.env))
+    if not jobs:
+        err(400, "이미 준비돼 있어요.")
+    return {"jobs": jobs}
+
+
 # ------------------------------------------------------------------ a connected model's own Python environment
 def _env_job(eid):
     return next((j for j in manager.list() if j["kind"] == "install" and j["meta"].get("engine") == eid

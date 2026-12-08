@@ -32,7 +32,7 @@ API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 �
 | API 추가 | `server/app.py` |
 | 데이터 정리 방식 개선 | `server/workers/prep.py`, `server/audio.py`, 녹음 다듬기는 `server/workers/uvr_clean.py` |
 | 새 모델 연결 | [`docs/ENGINES.md`](docs/ENGINES.md)의 규칙대로: `server/engines.py`, `server/model_files.py`, `server/envs.py`, `server/workers/<id>_*.py` (예시: XTTS v2) |
-| 모델 파일 미리 받기 | 목록 `server/model_files.py`의 `CATALOG`, 받기 `server/workers/hf_download.py`, 화면 `ui/js/pages.js` |
+| 모델 다운로드 | 파일 목록 `server/model_files.py`, 실행 도구 `server/envs.py`, 받기 `server/workers/hf_download.py` · `env_install.py`, 화면 `ui/js/pages.js`의 `libraryPage` |
 | STT 탭 | 화면 `ui/js/stt.js`, 학습 `server/workers/stt_train.py`, 받아쓰기 `server/stt.py` |
 | 가중치 종류 감지 | `server/weights.py`의 `SIGNATURES` |
 

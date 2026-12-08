@@ -6,7 +6,7 @@ function render() {
   const a = document.activeElement;
   const focusId = a && a.id;
   const sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
-  const page = { tts: ttsPage, models: modelsPage, settings: settingsPage, home: homePage,
+  const page = { tts: ttsPage, models: modelsPage, settings: settingsPage, home: homePage, library: libraryPage,
     llm: () => soonPage('LLM · 대화 모델', '말투, 업무, 지식을 학습시키는 대화 모델'),
     stt: sttPage }[S.view]();
   document.getElementById('app').innerHTML = `<div class="shell">${sidebar()}<main>${page}</main></div>`;

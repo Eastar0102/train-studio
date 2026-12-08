@@ -199,6 +199,35 @@ const A = {
   },
   reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
   scrollTo: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  // 모델 다운로드: one button per model
+  prepAsk: (eid) => { S.confirm = { id: eid, what: 'prep' }; render(); },
+  prepGo: async (eid) => {
+    try {
+      const r = await api(`/api/engines/${eid}/prepare`, { method: 'POST' });
+      S.confirm = null;
+      if (eid === 'whisper') S.stt.install = r.jobs[0];
+      if (eid === 'gpt_sovits') S.setup = await api('/api/setup');
+      await Promise.all([refreshModelFiles(), refreshEnvs()]);
+      render();
+    } catch (e) { S.confirm = null; render(); fail(e); }
+  },
+  prepStop: async (eid) => {
+    const e = engineById(eid), pr = prepOf(e);
+    try {
+      for (const x of pr.parts) if (live(x.job)) await api(`/api/jobs/${x.job.id}/cancel`, { method: 'POST' });
+      if (eid === 'gpt_sovits') S.setup = await api('/api/setup');
+      await Promise.all([refreshModelFiles(), refreshEnvs()]);
+      toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어서 해요.'); render();
+    } catch (err) { fail(err); }
+  },
+  useEngine: (eid) => {
+    const e = engineById(eid);
+    if (e.kind === 'stt') { S.view = 'stt'; render(); return; }
+    Object.assign(S, { view: 'tts', model: eid, cont: null });
+    if (!S.trainJob) S.step = 1;
+    render();
+  },
+  gsvLink: () => { S.gsvLink = !S.gsvLink; render(); },
   envAsk: (id) => { S.confirm = { id, what: 'envget' }; render(); },
   envAskDelete: (id) => { S.confirm = { id, what: 'envdel' }; render(); },
   envGet: async (id) => {
@@ -216,11 +245,7 @@ const A = {
   },
   mfAsk: (eid) => { S.confirm = { id: eid, what: 'mfget' }; render(); },
   mfAskDelete: (eid) => { S.confirm = { id: eid, what: 'mfdel' }; render(); },
-  mfGoto: (eid) => {
-    const f = S.mfiles.find((x) => x.id === eid) || {};
-    S.view = 'settings'; S.confirm = f.state === 'none' && !f.job ? { id: eid, what: 'mfget' } : null;
-    render(); setTimeout(() => { const el = document.getElementById('mf-' + eid); if (el) el.scrollIntoView({ block: 'center' }); });
-  },
+
   mfGet: async (eid) => {
     try { await api(`/api/model-files/${eid}/download`, { method: 'POST' }); S.confirm = null; await refreshModelFiles(); render(); } catch (e) { S.confirm = null; render(); fail(e); }
   },

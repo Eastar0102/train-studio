@@ -96,16 +96,24 @@ def test_speaking_goes_through_one_process(home, tmp_path, monkeypatch):
 def test_environment_api(tmp_path):
     import requests
     from conftest import start_server
-    url, proc = start_server(tmp_path)
+    url, proc = start_server(tmp_path, STUDIO_HF_BASE="http://127.0.0.1:9", PIP_NO_INDEX="1")   # nothing may download
     try:
         envs_ = requests.get(url + "/api/envs").json()
-        assert [v["id"] for v in envs_] == ["xtts"] and envs_[0]["state"] == "none" and envs_[0]["job"] is None
+        assert [v["id"] for v in envs_] == ["xtts", "f5_tts", "cosyvoice2"]
+        assert all(v["state"] == "none" and v["job"] is None for v in envs_)
+        assert envs_[2]["sources"][0]["name"] == "CosyVoice"
         assert requests.post(url + "/api/envs/nope/install").status_code == 404
         assert requests.delete(url + "/api/envs/xtts").json()["ok"]
         eng = next(e for e in requests.get(url + "/api/engines").json() if e["id"] == "xtts")
         assert not eng["ready"] and [t["what"] for t in eng["todo"]] == ["files", "env"]
-        # only engines not connected yet are offered as "for later" downloads; XTTS's files stay listed
-        assert "xtts" in [f["id"] for f in requests.get(url + "/api/model-files").json()]
+        assert {"xtts", "f5_tts", "cosyvoice2"} <= {f["id"] for f in requests.get(url + "/api/model-files").json()}
+        # one button gets a model ready: here the hub is unreachable, so the jobs start and then fail
+        r = requests.post(url + "/api/engines/f5_tts/prepare")
+        assert r.status_code == 200 and [j["kind"] for j in r.json()["jobs"]] == ["download", "install"], r.text
+        assert requests.post(url + "/api/engines/f5_tts/prepare").json()["jobs"][0]["id"] == r.json()["jobs"][0]["id"]
+        for j in r.json()["jobs"]:
+            requests.post(f"{url}/api/jobs/{j['id']}/cancel")
+        assert requests.post(url + "/api/engines/demo/prepare").status_code == 400
         r = requests.post(url + "/api/train", json={"engine": "xtts", "name": "x", "dataset_ids": [], "mode": "clone"})
         assert r.status_code == 400
     finally:

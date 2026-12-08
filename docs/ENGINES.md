@@ -9,14 +9,21 @@
                                 ① 모델 파일   server/model_files.py  CATALOG
                                 ② 실행 환경   server/envs.py         SPECS
                                 ③ 학습        server/workers/<id>_train.py
-                                ④ 말하기      Engine.synth() (+ 필요하면 server/workers/<id>_serve.py)
+                                ④ 말하기      server/workers/<id>_serve.py (serve_loop.py의 규칙)
 ```
 
-연결된 예시: XTTS v2 (`XTTS` in `server/engines.py`, `server/workers/xtts_*.py`). 새 모델은 이 예시를 따라 하면 돼요.
+연결된 예시
+- **XTTS v2**: 빠른 복제 + 학습 (`XTTS`, `server/workers/xtts_*.py`). 학습까지 붙이는 예시예요.
+- **CosyVoice 2**, **F5-TTS**: 빠른 복제만 (`CosyVoice2`, `F5TTS`, `server/workers/cosyvoice_serve.py`, `f5_serve.py`). 말하기만 붙이는 가장 짧은 예시예요.
+
+## 사용자에게 보이는 것: 버튼 하나
+
+사용자는 **모델 다운로드** 화면에서 모델마다 ‘준비하기’ 하나만 눌러요. `POST /api/engines/<id>/prepare`가 ①과 ②에서 빠진 것을 차례로 작업 대기열에 넣어요. 각각 따로 이어 받을 수 있고, 다 끝나면 그 모델이 ‘사용 가능’이 돼요. 화면은 `Engine.info()`의 `files`, `env`, `todo`로 그려지니 **새 모델을 붙일 때 화면 코드는 고치지 않아요.**
 
 ## ① 모델 파일 — `server/model_files.py`
 
 - Hugging Face 저장소를 **커밋 하나에 고정**(`revision`)해서 받아요. 파일과 크기, 체크섬이 사용자 몰래 바뀌지 않아요.
+- 실행할 때 라이브러리가 따로 받으려는 파일(예: F5-TTS의 vocos)이 있으면 `extra`에 같이 적어서 미리 받아요. 실행 중에는 인터넷을 쓰지 않아요.
 - 필요한 파일만 `include`/`exclude`로 골라요. 예시 녹음, 다른 버전, TensorRT 파일은 빼요.
 - `license`, `commercial`을 정확히 적어요. 화면이 받기 전에 사용자에게 보여 줘요.
 - 가중치는 저장소에 넣지 않아요. 사용자가 버튼을 눌렀을 때만 받아요.
@@ -28,6 +35,8 @@
 - `SPECS`에 설치할 패키지를 **버전까지 고정**해서 적어요. torch는 CUDA용 주소(`index`)에서 받아요.
 - 설치는 사용자가 누를 때만, 작업 대기열의 인터넷 줄(`install`)에서 돌아요. 끝나면 `check`에 적은 코드로 실제로 불러와지는지 확인하고, 그다음에 완료 표시(`studio-env.json`)를 남겨요.
 - 사양을 바꾸면 완료 표시가 맞지 않게 되어 화면이 다시 설치하라고 안내해요.
+- 패키지로 나오지 않은 공식 코드(예: CosyVoice)는 `sources`에 GitHub의 **커밋 주소와 SHA-256**을 적어요. 설치할 때 받아서 확인하고 풀어서, 그 환경의 import 경로에만 넣어요.
+- 공식 설치 목록이 Windows에서 깨지면, 실행에 필요한 패키지만 남기고 Windows용 휠이 있는 버전으로 맞춰요(이유를 주석으로 남겨요).
 
 ## ③ 학습 작업자 — `server/workers/<id>_train.py`
 
@@ -63,28 +72,33 @@
 - `opts["checkpoint"]`: 고른 체크포인트 이름, `"base"`(학습 전 기본 모델), 또는 없음(추천된 것 또는 마지막 것)
 - `opts["checkpoints"]`: 모델의 체크포인트 목록(`name`, `path`)
 - `model["ref"]`: 목소리를 참고할 문장(`path`, `text`). 빠른 복제도 이걸로 해요.
-- 모델 환경이 따로 있으니 말하기는 그 환경의 프로세스 하나를 띄워 두고 요청을 보내요(`xtts_serve.py`처럼 한 줄 JSON을 주고받아요). 학습이 시작되면 `before_train()`에서 그 프로세스를 끄고 그래픽카드 메모리를 비워요.
+- 엔진 클래스는 `ServedEngine`을 상속하면 돼요. 그 모델 환경에 프로세스 하나(`serve_module`)를 띄워 두고 한 줄 JSON으로 요청을 보내요. 규칙은 `server/workers/serve_loop.py`에 있고, 작업자는 `serve(load, speak)`만 채우면 돼요.
+- 요청에는 `text`, `lang`, `ref`(참고 음성), `ref_text`(그 문장), `ckpt`(학습한 가중치, 없으면 기본 모델), `out`, `speed`가 들어 있어요.
+- 학습이 시작되면 모든 엔진의 `before_train()`이 불려서 그 프로세스를 끄고 그래픽카드 메모리를 비워요. 학습 중에 말하기를 부르면 CPU로 띄워요.
 
 ## 엔진 클래스 — `server/engines.py`
 
 ```python
-class MyModel(Engine):
+class MyModel(ServedEngine):               # 말하기만: 이것으로 끝
     id, name = "my_model", "My Model"
-    desc, tags = "한 문장 설명", ["한국어", "빠른 복제 가능"]
-    files, env = "my_model", "my_model"     # ①, ②의 id. 둘 다 준비돼야 ready가 돼요
-    rec_min, vram_gb, disk_gb = 10, 10, 4    # 권장 녹음(분), 학습 메모리(GB), 학습 한 번의 저장 공간(GB)
-    can_train = can_clone = has_base = can_resume = True
+    desc, tags = "한 문장 설명", ["한국어", "빠른 복제"]
+    files = env = "my_model"                 # ①, ②의 id. 둘 다 준비돼야 ready가 돼요
+    serve_module, files_env = "server.workers.my_model_serve", "MY_MODEL_FILES"
+    rec_min, vram_gb = 1, 8                  # 권장 녹음(분), 그래픽카드 메모리(GB)
     license_note = "라이선스 (상업적 사용 가능 여부)"
+
+class MyTrainable(ServedEngine):           # 학습까지: XTTS를 보세요
+    can_train = can_resume = True
+    disk_gb = 4
     stages = [["준비", 0, 10], ["학습", 10, 100]]
     train_options = [dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=50, step=1, default=6, hint="쉬운 설명")]
-    def train_job(self, model_dir, manifest, params): ...
-    def synth(self, model, text, opts, out_path): ...
-    def before_train(self): ...
+    def train_job(self, model_dir, manifest, params): ...   # {"args", "python": envs.python(id), "env"}
+    def _ckpt(self, model, opts): ...                       # 고른 체크포인트 → 가중치 파일 경로
 ```
 
-`files`와 `env`를 적으면 상태 확인과 할 일 안내(`todo`: 파일 받기, 실행 환경 설치)는 `Engine`이 알아서 해요. 화면은 이 정보로 엔진 카드, 설치 버튼, 고급 설정을 그리니 **화면 코드는 고치지 않아도 돼요.**
+`files`와 `env`를 적으면 상태 확인, 준비 버튼, 모델 다운로드 카드, TTS 1단계의 준비 안내, 고급 설정이 모두 저절로 생겨요.
 
 ## 확인
 
 - `tests/`에 가짜 작업자나 가짜 허브로 돌아가는 테스트를 넣어요. 그래픽카드와 실제 모델 없이 GitHub Actions에서 돌아야 해요.
-- 실제 모델로는 손으로 한 번 확인해요: 빠른 복제 → 짧은 학습(반복 1~2회) → 체크포인트로 말하기 → 이어서 학습.
+- 실제 모델로는 손으로 한 번 확인해요: 준비하기 → 빠른 복제 → (학습이 있으면) 짧은 학습(반복 1~2회) → 체크포인트로 말하기 → 이어서 학습.

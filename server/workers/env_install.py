@@ -10,8 +10,13 @@ import subprocess
 import sys
 import time
 
+import hashlib
+import shutil
+import zipfile
+from pathlib import Path
+
 from server import envs
-from server.workers.gsv_download import emit, fail
+from server.workers.gsv_download import download, emit, fail
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -42,6 +47,30 @@ def main(eid):
         base = getattr(sys, "_base_executable", sys.executable)   # the Python the studio's venv was made from
         if run([base, "-m", "venv", str(d)], "실행 환경 만드는 중", 0, 5) != 0 or not py.exists():
             fail("실행 환경을 만들지 못했어요. 자세한 기록을 확인해 주세요.")
+    for src in spec.get("sources", []):   # code that is not a package: a fixed commit, checked, unpacked
+        out = d / "src" / src["name"]
+        if not (out / ".studio-ok").exists():
+            emit(type="progress", pct=5, stage=f"{src['name']} 코드 받는 중")
+            part = d / "src" / f"{src['name']}.zip.part"
+            part.parent.mkdir(parents=True, exist_ok=True)
+            download(src["url"], part, report=lambda got, size: None)
+            h = hashlib.sha256(part.read_bytes()).hexdigest()
+            if h != src["sha256"]:
+                part.unlink(missing_ok=True)
+                fail(f"{src['name']} 코드가 예상한 것과 달라서 지웠어요. 잠시 뒤 다시 해 주세요.")
+            shutil.rmtree(out, ignore_errors=True)
+            with zipfile.ZipFile(part) as z:
+                top = z.namelist()[0].split("/")[0]
+                z.extractall(d / "src")
+            (d / "src" / top).rename(out)
+            part.unlink()
+            (out / ".studio-ok").write_text(src["sha256"], encoding="utf-8")
+        print(f"{src['name']}: {out}", flush=True)
+    if spec.get("sources"):   # put the code on the environment's import path
+        sp = envs.site_packages(eid)
+        sp.mkdir(parents=True, exist_ok=True)
+        (sp / "studio-sources.pth").write_text("".join(f"{d / 'src' / x['name']}\n" for x in spec["sources"]),
+                                                encoding="utf-8")
     pip = [str(py), "-m", "pip", "install", "--disable-pip-version-check", "--no-input"]
     run([str(py), "-m", "pip", "install", "--disable-pip-version-check", "-q", "--upgrade", "pip"], "pip 준비하는 중", 5, 8)
     steps = spec["steps"]

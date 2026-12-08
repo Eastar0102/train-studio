@@ -17,8 +17,11 @@ CATALOG = {
     "f5_tts": {
         "name": "F5-TTS v1 Base", "repo": "SWivid/F5-TTS", "revision": "84e5a410d9cead4de2f847e7c9369a6440bdfaca",
         "include": ["F5TTS_v1_Base/*", "README.md"], "exclude": [],
-        "gb": 1.26, "license": "CC-BY-NC-4.0 (가중치)", "commercial": False,
-        "about": "공식 기본 모델 하나(F5TTS_v1_Base)만 받아요. 같은 저장소의 예전 버전들은 받지 않아요.",
+        "gb": 1.31, "license": "CC-BY-NC-4.0 (가중치)", "commercial": False,
+        "about": "공식 기본 모델 하나(F5TTS_v1_Base)와 소리를 만드는 vocos(MIT)를 받아요. 같은 저장소의 예전 버전들은 받지 않아요.",
+        # the vocoder the model speaks through; the library would otherwise fetch it at run time
+        "extra": [{"repo": "charactr/vocos-mel-24khz", "revision": "0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21",
+                   "include": ["config.yaml", "pytorch_model.bin"], "exclude": [], "sub": "vocos"}],
     },
     "cosyvoice2": {
         "name": "CosyVoice 2 (0.5B)", "repo": "FunAudioLLM/CosyVoice2-0.5B", "revision": "eec1ae6c79877dbd9379285cf8789c9e0879293d",
@@ -33,6 +36,14 @@ CATALOG = {
         "about": "예시 녹음(samples)은 받지 않아요.",
     },
 }
+
+
+def parts(eid):
+    """Every repository one engine's download takes files from: the main one, then any extra ones,
+    each into its own subfolder ("" = the top)."""
+    spec = CATALOG[eid]
+    main = {k: spec[k] for k in ("repo", "revision", "include", "exclude")}
+    return [{**main, "sub": ""}] + list(spec.get("extra") or [])
 
 
 def folder(eid):

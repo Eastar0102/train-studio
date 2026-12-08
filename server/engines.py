@@ -209,7 +209,7 @@ class GPTSoVITS(Engine):
     def status(self, settings):
         root = self._root(settings)
         if not root:
-            return {"ready": False, "note": "설정에서 GPT-SoVITS 설치 폴더를 지정해 주세요"}
+            return {"ready": False, "note": "모델 다운로드에서 준비하거나, 이미 설치한 폴더를 연결해 주세요"}
         if not (root / "api_v2.py").exists():
             return {"ready": False, "note": "지정한 폴더에서 api_v2.py를 찾지 못했어요"}
         missing = [p for p in self.BASE.values() if not (root / p).exists()]
@@ -403,73 +403,32 @@ class Whisper(Engine):
                         "STUDIO_STT_BASE": self.base_model, "STUDIO_LANG": s.get("language") or ""}}
 
 
-# ---------------------------------------------------------------- XTTS v2 (adapter example, see docs/ENGINES.md)
-class XTTS(Engine):
-    id, name = "xtts", "XTTS v2"
-    desc = "참고 문장 몇 초로 바로 따라 하고, 내 녹음으로 학습하면 더 닮아져요. 상업적으로 쓰는 건 제한돼요."
-    tags = ["한국어", "빠른 복제 가능", "비상업 라이선스"]
-    files = env = "xtts"
-    rec_min, vram_gb = 10, 10
-    disk_gb = 3   # a few checkpoints of the GPT part (~0.8GB each)
-    can_train = can_clone = has_base = can_resume = True
-    license_note = "코드 MPL-2.0 · 가중치 CPML (비상업)"
-    train_time = "약 10~30분 (데이터 양에 따라)"
-    stages = [["준비", 0, 8], ["말투와 음색 익히기", 8, 100]]
-    train_options = [
-        dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=40, step=1, default=6,
-             hint="문장 전체를 몇 번 볼지예요. 늘리면 내 목소리에 더 가까워지지만, 너무 많으면 발음이 뭉개지거나 같은 말을 되풀이할 수 있어요."),
-        dict(key="saves", group="반복", label="중간 결과 수", type="int", min=1, max=10, step=1, default=None, auto="3개",
-             hint="학습 도중 몇 번 저장해 둘지예요. 하나에 0.8GB 정도예요."),
-        dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=8, step=1,
-             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족해요’ 오류가 나면 1로 줄여 보세요."),
-        dict(key="lr", group="세부", label="학습률", type="float", min=0.000001, max=0.00005, step=0.000001,
-             default=None, auto="0.000005", hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 닮아지지만 원래 발음 실력을 잃기 쉬워요."),
-        dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
-             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
-    ]
-    serve_module = "server.workers.xtts_serve"   # tests swap in a stand-in
-    _proc = None
-    _cpu = False
-    _lock = threading.Lock()
-    _seq = 0
+# ---------------------------------------------------------------- models that run in their own environment
+class ServedEngine(Engine):
+    """An engine connected through the adapter rules (docs/ENGINES.md): its files (model_files), its own
+    Python (envs), and one process there that keeps the model loaded and speaks on request
+    (protocol: workers/serve_loop.py). Subclasses set files/env, serve_module and files_env."""
+    serve_module = ""
+    files_env = ""          # env var that tells the worker where the downloaded files are
+    can_clone = has_base = True
+
+    def __init__(self):
+        self._proc, self._cpu, self._seq = None, False, 0
+        self._lock = threading.Lock()
 
     def status(self, settings):
         todo = self.todo()
         if not todo:
-            return {"ready": True, "note": "빠른 복제와 학습 모두 가능"}
-        return {"ready": False, "note": " · ".join(t["label"] for t in todo) + "가 필요해요"}
+            return {"ready": True, "note": "빠른 복제와 학습 모두 가능" if self.can_train else "빠른 복제로 바로 쓸 수 있어요"}
+        return {"ready": False, "note": "먼저 준비해야 해요 (" + " · ".join(t["label"] for t in todo) + ")"}
 
     def _env(self):
         from . import model_files
-        return {"XTTS_FILES": str(model_files.folder(self.files))}
+        return {self.files_env: str(model_files.folder(self.files))}
 
-    def train_job(self, model_dir, manifest, params):
-        from . import envs
-        s = config.load_settings()
-        env = {**self._env(), "STUDIO_LANG": s.get("language") or "ko",
-               "STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {})}
-        base = params.get("base")
-        if base and base.get("engine") == self.id:   # continue from another XTTS model
-            start = self._ckpt(base, {"checkpoint": base.get("preferred"), "checkpoints": base.get("checkpoints")})
-            if start:
-                env["XTTS_START"] = start
-        return {"args": ["-m", "server.workers.xtts_train", str(model_dir), str(manifest)],
-                "python": str(envs.python(self.env)), "env": env}
-
-    @staticmethod
-    def _ckpt(model, opts):
-        """GPT weights file to speak with, or None for the base model."""
-        want = opts.get("checkpoint")
-        if want == "base":
-            return None
-        cks = opts.get("checkpoints") or []
-        ck = next((c for c in cks if c["name"] == want), cks[-1] if cks else None)
-        return ck["path"] if ck else None
-
-    # ---- speaking: one process in the XTTS environment keeps the model loaded
     def stop_server(self):
         with self._lock:
-            p, XTTS._proc = XTTS._proc, None
+            p, self._proc = self._proc, None
             if p and p.poll() is None:
                 try:
                     p.stdin.close()
@@ -480,9 +439,10 @@ class XTTS(Engine):
     before_train = stop_server
 
     def _start(self, cpu):
+        import os
         import queue
         from . import envs
-        env = dict(__import__("os").environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **self._env())
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1", **self._env())
         if cpu:
             env["CUDA_VISIBLE_DEVICES"] = ""   # a training job has the GPU
         p = subprocess.Popen([str(envs.python(self.env)), "-u", "-m", self.serve_module], cwd=str(config.ROOT),
@@ -502,8 +462,8 @@ class XTTS(Engine):
                 p.log = (p.log + [line.rstrip()])[-40:]
             p.answers.put(None)
         threading.Thread(target=read, daemon=True).start()
-        XTTS._proc, XTTS._cpu = p, cpu
-        self._answer(p, 0, 300, "XTTS v2를 불러오지 못했어요")
+        self._proc, self._cpu = p, cpu
+        self._answer(p, 0, 300, f"{self.name}을(를) 불러오지 못했어요")
 
     @staticmethod
     def _answer(p, want, timeout, what):
@@ -522,6 +482,10 @@ class XTTS(Engine):
                     raise RuntimeError(a.get("error") or what)
                 return a
 
+    def _ckpt(self, model, opts):
+        """Trained weights to speak with, or None for the base model. Engines that train override it."""
+        return None
+
     def synth(self, model, text, opts, out_path):
         from .jobs import manager
         ref = model.get("ref") or {}
@@ -532,25 +496,91 @@ class XTTS(Engine):
             raise RuntimeError(st["note"])
         cpu = manager.busy_gpu()
         with self._lock:
-            p = XTTS._proc
-            if p and (p.poll() is not None or (XTTS._cpu and not cpu)):   # died, or the GPU is free again
+            p = self._proc
+            if p and (p.poll() is not None or (self._cpu and not cpu)):   # died, or the GPU is free again
                 try:
                     p.kill()
                 except Exception:
                     pass
-                p = XTTS._proc = None
+                p = self._proc = None
             if not p:
                 self._start(cpu)
-                p = XTTS._proc
-            XTTS._seq += 1
-            req = {"id": XTTS._seq, "text": text, "lang": config.load_settings().get("language") or "ko",
-                   "ref": [ref["path"]], "ckpt": self._ckpt(model, opts), "out": str(out_path),
-                   "speed": opts.get("speed", 1.0)}
+                p = self._proc
+            self._seq += 1
+            req = {"id": self._seq, "text": text, "lang": config.load_settings().get("language") or "ko",
+                   "ref": [ref["path"]], "ref_text": ref.get("text", ""), "ckpt": self._ckpt(model, opts),
+                   "out": str(out_path), "speed": opts.get("speed", 1.0)}
             p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
             p.stdin.flush()
             self._answer(p, req["id"], 600, "문장을 읽지 못했어요")
         return out_path
 
+
+class XTTS(ServedEngine):
+    id, name = "xtts", "XTTS v2"
+    desc = "참고 문장 몇 초로 바로 따라 하고, 내 녹음으로 학습하면 더 닮아져요. 상업적으로 쓰는 건 제한돼요."
+    tags = ["한국어", "빠른 복제", "학습 가능", "비상업"]
+    files = env = "xtts"
+    serve_module, files_env = "server.workers.xtts_serve", "XTTS_FILES"
+    rec_min, vram_gb = 10, 10
+    disk_gb = 3   # a few checkpoints of the GPT part (~0.8GB each)
+    can_train = can_resume = True
+    license_note = "코드 MPL-2.0 · 가중치 CPML (비상업)"
+    train_time = "약 10~30분 (데이터 양에 따라)"
+    stages = [["준비", 0, 8], ["말투와 음색 익히기", 8, 100]]
+    train_options = [
+        dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=40, step=1, default=6,
+             hint="문장 전체를 몇 번 볼지예요. 늘리면 내 목소리에 더 가까워지지만, 너무 많으면 발음이 뭉개지거나 같은 말을 되풀이할 수 있어요."),
+        dict(key="saves", group="반복", label="중간 결과 수", type="int", min=1, max=10, step=1, default=None, auto="3개",
+             hint="학습 도중 몇 번 저장해 둘지예요. 하나에 0.8GB 정도예요."),
+        dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=8, step=1,
+             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족해요’ 오류가 나면 1로 줄여 보세요."),
+        dict(key="lr", group="세부", label="학습률", type="float", min=0.000001, max=0.00005, step=0.000001,
+             default=None, auto="0.000005", hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 닮아지지만 원래 발음 실력을 잃기 쉬워요."),
+        dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
+             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+    ]
+
+    def train_job(self, model_dir, manifest, params):
+        from . import envs
+        s = config.load_settings()
+        env = {**self._env(), "STUDIO_LANG": s.get("language") or "ko",
+               "STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {})}
+        base = params.get("base")
+        if base and base.get("engine") == self.id:   # continue from another XTTS model
+            start = self._ckpt(base, {"checkpoint": base.get("preferred"), "checkpoints": base.get("checkpoints")})
+            if start:
+                env["XTTS_START"] = start
+        return {"args": ["-m", "server.workers.xtts_train", str(model_dir), str(manifest)],
+                "python": str(envs.python(self.env)), "env": env}
+
+    def _ckpt(self, model, opts):
+        want = opts.get("checkpoint")
+        if want == "base":
+            return None
+        cks = opts.get("checkpoints") or []
+        ck = next((c for c in cks if c["name"] == want), cks[-1] if cks else None)
+        return ck["path"] if ck else None
+
+
+class F5TTS(ServedEngine):
+    id, name = "f5_tts", "F5-TTS"
+    desc = "참고 문장 하나로 억양까지 자연스럽게 따라 해요. 영어와 중국어로 배운 모델이라 한국어는 서툴러요."
+    tags = ["영어·중국어", "빠른 복제", "비상업"]
+    files = env = "f5_tts"
+    serve_module, files_env = "server.workers.f5_serve", "F5_FILES"
+    rec_min, vram_gb = 1, 6
+    license_note = "코드 MIT · 가중치 CC-BY-NC (비상업)"
+
+
+class CosyVoice2(ServedEngine):
+    id, name = "cosyvoice2", "CosyVoice 2"
+    desc = "한국어를 포함한 여러 언어와 감정 표현에 강해요. 참고 문장 하나로 바로 따라 해요. 상업적으로도 쓸 수 있어요."
+    tags = ["한국어", "다국어", "빠른 복제", "상업 이용 가능"]
+    files = env = "cosyvoice2"
+    serve_module, files_env = "server.workers.cosyvoice_serve", "COSY_FILES"
+    rec_min, vram_gb = 1, 8
+    license_note = "Apache-2.0"
 
 class Planned(Engine):
     def __init__(self, id, name, desc, tags, rec_min, vram_gb, license_note):
@@ -566,11 +596,9 @@ class Planned(Engine):
 
 ENGINES = {e.id: e for e in [
     GPTSoVITS(),
-    Planned("f5_tts", "F5-TTS", "억양이 아주 자연스러워요. 한국어로 쓰려면 데이터가 더 많이 필요해요.",
-            ["자연스러운 억양", "데이터 많이 필요"], 60, 10, "코드 MIT · 공식 가중치 CC-BY-NC"),
-    Planned("cosyvoice2", "CosyVoice 2", "여러 언어와 감정 표현에 강해요. 그래픽카드 메모리를 많이 써요.",
-            ["다국어", "감정 표현"], 30, 16, "Apache-2.0"),
     XTTS(),
+    CosyVoice2(),
+    F5TTS(),
     DemoEngine(),
     Whisper(),
 ]}

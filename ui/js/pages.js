@@ -56,37 +56,23 @@ function setupCard(where) {
   const todo = st.checks.some((c) => c.state === 'todo');
   if (where === 'home' && !todo && !st.job) return '';
   const rows = st.checks.map((c) => `<div class="chk"><span class="pill ${LAMP[c.state]}">${esc(c.title)}</span><span class="small">${esc(c.detail)}</span></div>`).join('');
-  return `<section class="card setup"><h2>${todo ? '시작하기 전에 준비할 게 하나 있어요' : '이 PC 준비 상태'}</h2>
-    <div class="checks lamps">${rows}</div>${todo || st.job ? gsvSetup() : ''}</section>`;
+  return `<section class="card setup"><h2>${todo ? '시작하기 전에 모델을 하나 준비해 주세요' : '이 PC 준비 상태'}</h2>
+    <div class="checks lamps">${rows}</div>
+    <div class="row"><span class="small">${st.job ? 'GPT-SoVITS를 준비하는 중이에요.' : '모델 다운로드에서 쓰고 싶은 모델의 ‘준비하기’를 누르면 돼요. 처음이라면 GPT-SoVITS를 추천해요.'}</span><span style="flex:1"></span>
+      <button class="btn primary sm" data-act="view" data-arg="library">모델 다운로드로 가기</button></div></section>`;
 }
-function gsvSetup() {
-  const st = S.setup, j = st.job;
-  if (j) {
-    const pct = Math.floor(j.pct || 0);
-    return `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>GPT-SoVITS 설치 중</b><span class="small">${esc(j.stage || '')}</span></div>
-      <div class="bar mid" style="--fill:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"></div>
-      <div class="row" style="justify-content:space-between"><span class="small">창을 닫아도 받은 부분은 남아서 다음에 이어 받아요. 그동안 데이터 정리는 해 둘 수 있어요.</span>
-        <button class="btn sm" data-act="cancelSetup">멈추기</button></div></div>`;
-  }
+function gsvLinkBox() {
   const found = S.setupFound;
   const list = found === 'busy' ? '<p class="small">찾는 중…</p>'
     : Array.isArray(found) ? (found.length ? found.map((f) => `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column;min-width:0"><b class="path">${esc(f.path)}</b><span class="small">${esc(f.note)}</span></span>
         <button class="btn sm ${f.ready ? 'primary' : ''}" data-act="useGsv" data-arg="${esc(f.path)}" ${f.ready ? '' : 'disabled'}>이 폴더 쓰기</button></div>`).join('')
       : '<p class="small">이 PC에서 찾지 못했어요. 설치한 곳을 알고 있다면 아래에 직접 입력해 주세요.</p>') : '';
-  const ask = S.setupAsk ? `<div class="note warnnote"><span>
-      공식 배포 파일 <b>${esc(st.package.name)}</b>(${st.package.gb}GB)을 <b>${esc(st.default_dest)}</b>에 내려받아 풀어요.
-      풀고 나면 20GB 정도를 차지하고, 인터넷 속도에 따라 30분에서 몇 시간 걸려요.</span>
-      <span class="row"><button class="btn primary sm" data-act="startDownload">내려받기 시작</button><button class="btn sm" data-act="askDownload" data-arg="no">취소</button></span></div>` : '';
-  return `<div class="setup-ways">
-    <div class="way"><h3>이미 설치했다면</h3><p class="small">GPT-SoVITS 폴더(api_v2.py가 있는 곳)를 연결해요.</p>
-      <div class="row"><button class="btn" data-act="findGsv">설치된 폴더 찾기</button></div>${list}
-      <div class="row"><input class="field" id="setup-path" data-input="setupPath" data-enter="useGsv" value="${esc(S.setupPath)}" placeholder="예: C:\\GPT-SoVITS-v2pro-20250604"><button class="btn" data-act="useGsv">연결</button></div></div>
-    <div class="way"><h3>처음이라면</h3><p class="small">공식 통합 패키지를 내려받아 바로 쓸 수 있게 풀어 둬요. 따로 설치할 건 없어요.</p>
-      <div class="row"><button class="btn primary" data-act="askDownload">내려받아 설치하기 (${st.package.gb}GB)</button></div>${ask}
-      <p class="small">기다리는 동안 ‘데모 엔진’으로 데이터 정리부터 써보기까지 흐름을 미리 해 볼 수 있어요.</p></div></div>`;
+  return `<div class="way"><p class="small" style="margin:0">GPT-SoVITS 폴더(api_v2.py가 있는 곳)를 연결하면 따로 받지 않아도 돼요.</p>
+    <div class="row"><button class="btn sm" data-act="findGsv">설치된 폴더 찾기</button></div>${list}
+    <div class="row"><input class="field" id="setup-path" data-input="setupPath" data-enter="useGsv" value="${esc(S.setupPath)}" placeholder="예: C:\\GPT-SoVITS-v2pro-20250604"><button class="btn sm" data-act="useGsv">연결</button></div></div>`;
 }
 
-// ------------------------------------------------------------------ model files for engines not connected yet
+// ------------------------------------------------------------------ a model's files and its environment (shown under 파일 관리)
 // one engine's downloaded model files: progress, confirm before download or delete, state.
 // live: the engine is connected (otherwise the files are only kept for a later update)
 const gbOf = (mb) => `${(mb / 1024).toFixed(2)}GB`;
@@ -150,72 +136,107 @@ function envBody(v) {
     <button class="btn sm primary" data-act="envAsk" data-arg="${v.id}">${v.state === 'partial' ? '이어서 설치' : `설치 (약 ${v.gb}GB)`}</button></div>`;
 }
 
-// what a connected engine needs on this PC (docs/ENGINES.md ① and ②), each with its own button
-function partsBox(e) {
+
+// ------------------------------------------------------------------ 모델 다운로드: one card and one button per model
+const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'] };
+const live = (j) => !!j && ['queued', 'running', 'paused'].includes(j.status);
+
+// where a model stands on this PC: ready, being prepared (with its parts and their jobs), or what it still needs
+function prepOf(e) {
+  if (e.id === 'demo') return { state: 'ready', parts: [] };
+  if (e.id === 'gpt_sovits') {
+    const j = S.setup && S.setup.job;
+    return { state: e.ready ? 'ready' : live(j) ? 'running' : 'todo', gb: S.setup ? S.setup.package.gb : 8,
+      parts: [{ label: 'GPT-SoVITS 통합 패키지', job: j, done: e.ready }] };
+  }
+  if (e.id === 'whisper') {
+    const j = S.stt.install;
+    return { state: e.ready ? 'ready' : live(j) ? 'running' : 'todo', gb: 0.5,
+      parts: [{ label: '학습 도구', job: j, done: e.ready }] };
+  }
   const f = e.files && (S.mfiles || []).find((x) => x.id === e.files);
   const v = e.env && (S.envs || []).find((x) => x.id === e.env);
-  const part = (n, title, sub, body) => `<div class="part"><div class="row" style="gap:8px"><span class="num">${n}</span><b>${title}</b><span class="small">${sub}</span></div>${body}</div>`;
-  let n = 0;
-  return `<div class="parts">${f ? part(++n, '모델 파일', `${esc(f.repo)} · ${esc(f.license)}`, mfileBody(f, true)) : ''}
-    ${v ? part(++n, '실행 도구', '이 모델 전용 파이썬 환경', envBody(v)) : ''}</div>`;
+  const parts = [];
+  if (f) parts.push({ label: '모델 파일', job: f.job, done: f.state === 'ready', gb: Math.max(0, f.gb - (f.size_mb || 0) / 1024), half: f.state === 'partial' });
+  if (v) parts.push({ label: '실행 도구', job: v.job, done: v.state === 'ready', gb: v.gb, half: v.state === 'partial' });
+  const gb = parts.filter((x) => !x.done).reduce((a, x) => a + x.gb, 0);
+  return { state: e.ready ? 'ready' : parts.some((x) => live(x.job)) ? 'running' : 'todo', gb, parts, f, v };
 }
 
-function modelFilesCard() {
-  const list = (S.mfiles || []).filter((f) => (engineById(f.id) || {}).planned);
-  if (!list.length) return '';
-  const rows = list.map((f) => {
-    const lic = `<span class="pill ${f.commercial ? 'ok' : 'warn'}" title="${esc(f.license)}">${f.commercial ? '상업 이용 가능' : '비상업용'}</span>`;
-    const e = engineById(f.id) || {};
-    return `<div class="mfile" id="mf-${f.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(f.name)}</b><span class="tag">${(e.kind || 'tts').toUpperCase()}</span>${lic}</div>
-      ${e.desc ? `<span class="small">${esc(e.desc)}</span>` : ''}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span>${mfileBody(f, false)}</div>`;
+function prepConfirm(e, pr) {
+  const lines = [];
+  if (e.id === 'gpt_sovits') lines.push(`공식 통합 패키지 <b>${esc(S.setup.package.name)}</b>(${S.setup.package.gb}GB)를 <b class="path">${esc(S.setup.default_dest)}</b>에 받아서 풀어요. 풀고 나면 20GB 정도를 차지해요.`);
+  if (e.id === 'whisper') lines.push('받아쓰기 모델을 학습하는 도구(transformers, peft)를 앱의 파이썬에 설치해요. 몇백 MB예요.');
+  if (pr.f && pr.f.state !== 'ready') lines.push(`<b>모델 파일</b> · ${esc(pr.f.repo)}에서 약 ${pr.f.gb}GB. ${esc(pr.f.about)} 라이선스는 <b>${esc(pr.f.license)}</b>예요.${pr.f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}`);
+  if (pr.v && pr.v.state !== 'ready') lines.push(`<b>실행 도구</b> · 이 모델만 쓰는 파이썬 환경에 약 ${pr.v.gb}GB를 설치해요 (${pr.v.packages.map(esc).join(', ')}${pr.v.sources.length ? ` · 공식 코드 ${pr.v.sources.map((x) => esc(x.name)).join(', ')}` : ''}). 앱이나 다른 모델은 건드리지 않아요.`);
+  return `<div class="note warnnote"><span style="display:flex;flex-direction:column;gap:6px">${lines.map((l) => `<span>${l}</span>`).join('')}
+      <span class="small">차례대로 받아요. 멈추거나 앱을 닫아도 받은 부분은 남아서 다음에 이어서 해요. 인터넷 속도에 따라 10~30분쯤 걸려요.</span></span>
+    <span class="row"><button class="btn primary sm" data-act="prepGo" data-arg="${e.id}">준비 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+}
+
+// the part of a model card that changes: one button, its confirm, progress, or where to use it
+function prepBody(e, where) {
+  const pr = prepOf(e);
+  if (pr.state === 'running') {
+    const i = pr.parts.findIndex((x) => live(x.job));
+    const j = pr.parts[i].job, pct = Math.floor(j.pct || 0);
+    const n = pr.parts.length > 1 ? `${i + 1}/${pr.parts.length} · ` : '';
+    return `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>${n}${esc(pr.parts[i].label)} ${j.status === 'queued' ? '차례 기다리는 중' : `${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
+      <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(e.name)} 준비하는 중"><i style="width:${pct}%"></i></div>
+      <div class="row" style="justify-content:space-between"><span class="small">${pr.parts.map((x) => `${x.done ? '✓' : live(x.job) ? '…' : '○'} ${esc(x.label)}`).join(' · ')}</span>
+        <button class="btn sm" data-act="prepStop" data-arg="${e.id}">멈추기</button></div></div>`;
+  }
+  if (pr.state === 'ready') {
+    if (where === 'step' || e.id === 'demo') return '';
+    return `<div class="row"><span class="small">${esc(e.note)}</span><span style="flex:1"></span>
+      <button class="btn sm primary" data-act="useEngine" data-arg="${e.id}">${e.kind === 'stt' ? 'STT에서 쓰기' : 'TTS에서 쓰기'}</button></div>`;
+  }
+  if (S.confirm && S.confirm.id === e.id && S.confirm.what === 'prep') return prepConfirm(e, pr);
+  const half = pr.parts.some((x) => x.done || x.half);
+  const link = e.id === 'gpt_sovits' ? `<button class="btn ghost sm" data-act="gsvLink" aria-expanded="${!!S.gsvLink}">이미 설치했어요</button>` : '';
+  return `<div class="row"><span class="small">${half ? '준비하다 멈췄어요. 이어서 할 수 있어요.' : '이 PC에 아직 준비하지 않았어요.'}</span><span style="flex:1"></span>${link}
+      <button class="btn sm primary" data-act="prepAsk" data-arg="${e.id}">${half ? '이어서 준비하기' : '준비하기'}${pr.gb >= 0.05 ? ` (약 ${pr.gb.toFixed(1)}GB)` : ''}</button></div>
+    ${e.id === 'gpt_sovits' && S.gsvLink ? gsvLinkBox() : ''}`;
+}
+
+function modelCard(e) {
+  const pr = prepOf(e);
+  const pill = { ready: ['ok', '사용 가능'], running: ['run', '준비하는 중'], todo: ['warn', '준비 필요'] }[pr.state];
+  const manage = pr.state === 'ready' && (pr.f || pr.v) ? `<details class="manage"><summary>파일 관리${pr.f && pr.f.size_mb ? ` · ${fmtMB(pr.f.size_mb)}` : ''}</summary>
+      ${pr.f ? `<div class="part"><b>모델 파일</b><span class="small">${esc(pr.f.repo)} · ${esc(pr.f.license)}</span>${mfileBody(pr.f, true)}</div>` : ''}
+      ${pr.v ? `<div class="part"><b>실행 도구</b><span class="small">이 모델 전용 파이썬 환경</span>${envBody(pr.v)}</div>` : ''}</details>` : '';
+  return `<div class="mcard ${pr.state}" id="eng-${e.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b style="font-size:16px">${esc(e.name)}</b>
+      <span style="flex:1"></span><span class="pill ${pill[0]}">${pill[1]}</span></div>
+    <span class="small">${esc(e.desc)}</span>
+    <span class="tags">${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
+    ${e.license ? `<span class="small">라이선스 · ${esc(e.license)}</span>` : ''}
+    ${prepBody(e, 'library')}${manage}</div>`;
+}
+
+function libraryPage() {
+  const groups = Object.entries(KIND).map(([kind, [title, about]]) => {
+    const list = S.engines.filter((e) => !e.planned && (e.kind || 'tts') === kind);
+    return list.length ? `<section class="card"><div><h2>${title}</h2><p class="sub" style="margin:0">${about}</p></div>
+      <div class="mgrid">${list.map(modelCard).join('')}</div></section>` : '';
   }).join('');
-  const total = list.reduce((a, f) => a + (f.size_mb || 0), 0);
-  return `<section class="card" id="set-soon"><h2>곧 연결할 모델</h2>
-    <p class="sub" style="margin:0">아직 학습과 말하기를 연결하지 않은 모델이에요. 공식 파일을 미리 받아 두면 연결된 뒤 바로 쓸 수 있어요. 받기만 하고 파일을 열거나 실행하지는 않아요.${total ? ` 지금 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p>
-    ${rows}</section>`;
-}
-
-// connected engines, grouped by what they do; each says what to do when it is not usable yet
-const KIND = { tts: ['음성 합성 (TTS)', '문장을 목소리로 읽어 주는 모델이에요.'], stt: ['음성 인식 (STT)', '말을 글자로 받아쓰는 모델이에요.'] };
-function engineRow(e) {
-  let pill = ['ok', '사용 가능'], action = '';
-  if (!e.ready && e.id === 'gpt_sovits') {
-    pill = ['warn', '연결 필요'];
-    action = '<button class="btn ghost sm" data-act="scrollTo" data-arg="set-gsv">연결하러 가기</button>';
-  } else if (!e.ready && e.kind === 'stt') {
-    const j = S.stt.install, busy = j && ['queued', 'running'].includes(j.status);
-    pill = ['warn', busy ? '설치 중' : '학습 도구 필요'];
-    action = busy ? '' : '<button class="btn ghost sm" data-act="sttInstall">학습 도구 설치</button>';
-  } else if (!e.ready && (e.files || e.env)) pill = ['warn', '준비 필요'];
-  else if (!e.ready) pill = ['', '준비 안 됨'];
-  return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column;gap:4px">
-      <span class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(e.name)}</b>${e.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</span>
-      <span class="small">${esc(e.desc)}</span>
-      <span class="small">${esc(e.note)}${e.license ? ' · 라이선스: ' + esc(e.license) : ''}</span>
-      ${e.files || e.env ? partsBox(e) : ''}</span>
-    ${action}<span class="pill ${pill[0]}">${pill[1]}</span></div>`;
+  const used = (S.mfiles || []).reduce((a, f) => a + (f.size_mb || 0), 0);
+  return `<div><h1>모델 다운로드</h1><p class="lead">쓰고 싶은 모델의 ‘준비하기’를 누르면 필요한 파일과 도구를 받아서 바로 쓸 수 있게 해 둬요.${used ? ` 받아 둔 모델 파일은 ${fmtMB(used)}예요.` : ''}</p></div>
+    ${groups}`;
 }
 
 function settingsPage() {
   const s = S.settings || { engines: { gpt_sovits: {} } };
   const g = s.engines.gpt_sovits || {};
-  const groups = Object.entries(KIND).map(([kind, [title, about]]) => {
-    const list = S.engines.filter((e) => !e.planned && (e.kind || 'tts') === kind);
-    return list.length ? `<div class="enggroup"><h3>${title}</h3><p class="small" style="margin:0">${about}</p>${list.map(engineRow).join('')}</div>` : '';
-  }).join('');
-  return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요.</p></div>
-    ${setupCard('settings')}
-    <section class="card"><h2>모델 엔진</h2><p class="sub" style="margin:0">지금 학습하고 쓸 수 있는 엔진이에요. 아직 연결하지 않은 모델은 아래 ‘곧 연결할 모델’에 있어요.</p>${groups}</section>
-    <section class="card" id="set-gsv"><h2>GPT-SoVITS 연결 <span class="small">(TTS)</span></h2>
-      <p class="sub" style="margin:0">GPT-SoVITS를 설치한 폴더(api_v2.py가 있는 곳)를 알려 주면 빠른 복제와 학습을 쓸 수 있어요. 통합 패키지라면 그 안의 runtime 폴더를 자동으로 써요.</p>
-      <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\GPT-SoVITS"></label>
+  return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요. 모델을 받거나 지우는 건 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 다운로드</button>에서 해요.</p></div>
+    <section class="card"><h2>언어와 받아쓰기</h2>
+      <p class="sub" style="margin:0">녹음을 받아쓰고 모델이 말할 때 쓰는 언어예요. 받아쓰기 모델은 STT 탭에서 학습한 모델로 바꿀 수도 있어요.</p>
+      <div class="form"><label>언어<select class="field" style="height:40px" id="set-lang">${[['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']].map(([v, t]) => `<option value="${v}" ${s.language === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>받아쓰기 모델<input class="field" style="height:40px" id="set-whisper" value="${esc(s.whisper_model)}"></label></div></section>
+    <section class="card" id="set-gsv"><h2>GPT-SoVITS 폴더 <span class="small">(고급)</span></h2>
+      <p class="sub" style="margin:0">모델 다운로드에서 준비했거나 ‘이미 설치했어요’로 연결하면 저절로 채워져요. 직접 바꿀 때만 고치세요.</p>
+      <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\\GPT-SoVITS"></label>
         <label>파이썬 경로 (비워 두면 자동)<input class="field" style="height:40px" id="set-sovits-py" value="${esc(g.python)}" placeholder="자동"></label></div></section>
-    <section class="card"><h2>받아쓰기 <span class="small">(데이터 정리 · STT)</span></h2>
-      <p class="sub" style="margin:0">녹음을 문장으로 자르고 받아쓸 때 쓰는 모델과 언어예요. STT 탭에서 학습한 모델로 바꿀 수도 있어요.</p>
-      <div class="form"><label>받아쓰기 모델<input class="field" style="height:40px" id="set-whisper" value="${esc(s.whisper_model)}"></label>
-        <label>언어<select class="field" style="height:40px" id="set-lang">${[['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']].map(([v, t]) => `<option value="${v}" ${s.language === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div></section>
-    <div class="actions"><div class="right"><span class="small">GPT-SoVITS 연결과 받아쓰기 설정을 저장해요</span><button class="btn primary" data-act="saveSettings">저장</button></div></div>
-    ${modelFilesCard()}`;
+    <div class="actions"><div class="right"><button class="btn primary" data-act="saveSettings">저장</button></div></div>`;
 }
 
 function soonPage(title, what) {

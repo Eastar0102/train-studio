@@ -23,6 +23,7 @@ function sidebar() {
     ${nav('stt', I.mic, 'STT', '음성 인식')}
     ${nav('tts', I.speaker, 'TTS', '음성 합성')}
     <div class="sep"></div>
+    ${nav('library', I.download, '모델 다운로드')}
     ${nav('models', I.folder, '내 모델')}
     ${nav('settings', I.gear, '설정')}
     <div class="grow"></div>
@@ -40,7 +41,7 @@ function stepper(L = TTS_STEPS, cur = S.step, act = 'step') {
 }
 
 function engineFit(e) {
-  if (!e.ready) return ['off', e.note];
+  if (!e.ready) return ['off', '준비 필요 · 고르면 여기서 바로 준비할 수 있어요'];
   if (e.fits_gpu === false) return ['warn', `메모리가 빠듯해요 (${e.vram_gb}GB 권장)`];
   if (e.can_train) return ['ok', '이 PC에서 학습 가능'];
   if (e.can_clone) return ['ok', e.note];
@@ -122,13 +123,9 @@ function step1() {
   return `<div class="row"><div class="col-main">
     <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
       <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
-      ${S.model !== CUSTOM && e && !e.ready && (e.files || e.env) ? `<div class="panel"><h3>${esc(e.name)}을(를) 쓰려면 이 PC에 두 가지를 받아야 해요</h3>
-        <p class="small" style="margin:0">한 번만 하면 돼요. 받는 동안 다른 일을 해도 되고, 멈췄다가 이어서 받을 수 있어요.</p>${partsBox(e)}</div>` : ''}
-      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => {
-        const f = (S.mfiles || []).find((x) => x.id === e.id);
-        const st = !f ? '' : f.job ? `<span class="pill run">받는 중 ${Math.floor(f.job.pct || 0)}%</span>` : f.state === 'ready' ? '<span class="pill ok">파일 받아 둠</span>' : `<button class="btn ghost sm" data-act="mfGoto" data-arg="${e.id}">파일 미리 받기</button>`;
-        return `<div><span class="row" style="gap:8px"><b>${esc(e.name)}</b>${st}</span><span class="small">${esc(e.desc)}</span></div>`;
-      }).join('')}</div></details>` : ''}</section>
+      ${S.model !== CUSTOM && e && !e.ready ? `<div class="panel"><h3>${esc(e.name)}을(를) 쓰려면 먼저 준비해야 해요</h3>
+        <p class="small" style="margin:0">한 번만 하면 돼요. 받는 동안 데이터를 골라 두거나 다른 일을 해도 돼요.</p>${prepBody(e, 'step')}</div>` : ''}
+      ${soon.length ? `<p class="small" style="margin:0">다른 모델은 <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="view" data-arg="library">모델 다운로드</button>에서 준비할 수 있어요.</p>` : ''}</section>
     ${dataCard('전에 올린 데이터를 다시 쓸 수 있어요. 여러 개를 함께 골라도 돼요.')}
   </div>
   <aside class="col-side">
@@ -290,7 +287,7 @@ function step3() {
   const direct = S.model === CUSTOM && S.use === 'direct';
   const modes = [
     { id: 'clone', title: '빠른 복제', desc: '학습 없이 짧은 문장 하나를 참고해서 바로 흉내 내요. 일단 들어보고 싶을 때 좋아요.', time: '1분 이내', q: '보통', ok: e.can_clone, why: e.note },
-    { id: 'train', title: '고품질 학습', desc: '정리한 문장 전체로 목소리를 익혀요. 억양과 발음이 훨씬 자연스러워져요.', time: e.train_time || '데이터 양에 따라 다름', q: '높음', ok: e.can_train && !direct, why: direct ? '바로 써보기를 골랐어요' : e.note },
+    { id: 'train', title: '고품질 학습', desc: '정리한 문장 전체로 목소리를 익혀요. 억양과 발음이 훨씬 자연스러워져요.', time: e.train_time || '데이터 양에 따라 다름', q: '높음', ok: e.can_train && !direct, why: direct ? '바로 써보기를 골랐어요' : e.ready && !e.can_train ? '이 모델은 아직 빠른 복제만 돼요' : e.note },
   ];
   if (!S.mode || !modes.find((m) => m.id === S.mode && m.ok)) S.mode = (modes.find((m) => m.id === 'train' && m.ok) || modes.find((m) => m.ok) || {}).id || null;
   const sel = pickedDs();

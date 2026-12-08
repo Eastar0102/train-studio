@@ -26,6 +26,39 @@ SPECS = {
         "check": "import torch, torchaudio, safetensors; from TTS.tts.models.xtts import Xtts; "
                  "from TTS.tts.layers.xtts.trainer.gpt_trainer import GPTTrainer; print(torch.__version__, torch.cuda.is_available())",
     },
+    "f5_tts": {
+        "name": "F5-TTS 실행 도구",
+        "gb": 6,
+        "steps": [
+            {"label": "PyTorch (CUDA)", "packages": ["torch==2.8.0", "torchaudio==2.8.0"], "index": TORCH_CUDA},
+            {"label": "f5-tts", "packages": ["f5-tts==1.2.0", "torchcodec==0.7.0"]},
+        ],
+        "check": "import torch; from f5_tts.api import F5TTS; print(torch.__version__, torch.cuda.is_available())",
+    },
+    "cosyvoice2": {
+        "name": "CosyVoice 2 실행 도구",
+        "gb": 7,
+        # CosyVoice is not published as a package: its code comes from GitHub at a fixed commit (checked by
+        # SHA-256), with Matcha-TTS which it uses. Packages are the official list cut down to what speaking
+        # needs, at versions with ready-made Windows wheels for this Python.
+        "sources": [
+            {"name": "CosyVoice", "url": "https://codeload.github.com/FunAudioLLM/CosyVoice/zip/074ca6dc9e80a2f424f1f74b48bdd7d3fea531cc",
+             "sha256": "4e7b1ce909f97abcc8afa0a890f92ccf2839ff435c698d4f04a1ba7aa71a022f", "license": "Apache-2.0"},
+            {"name": "Matcha-TTS", "url": "https://codeload.github.com/shivammehta25/Matcha-TTS/zip/dd9105b34bf2be2230f4aa1e4769fb586a3c824e",
+             "sha256": "75701744385a813822b2561b02562e4efe5e241d0142c21969642fcb15f61c15", "license": "MIT"},
+        ],
+        "steps": [
+            {"label": "PyTorch (CUDA)", "packages": ["torch==2.8.0", "torchaudio==2.8.0"], "index": TORCH_CUDA},
+            {"label": "CosyVoice 의존 패키지", "packages": [
+                "numpy==1.26.4", "conformer==0.3.2", "diffusers==0.31.0", "HyperPyYAML==1.2.3", "inflect==7.3.1",
+                "librosa==0.10.2", "lightning==2.2.4", "hydra-core==1.3.2", "omegaconf==2.3.0", "matplotlib==3.9.2",
+                "modelscope==1.20.0", "onnxruntime==1.18.0", "openai-whisper==20231117", "pyarrow==18.1.0",
+                "pyworld==0.3.5", "transformers==4.51.3", "x-transformers==2.11.24", "wetext==0.0.4", "rich==13.7.1",
+                "gdown==5.1.0", "wget==3.2", "soundfile==0.12.1", "einops>=0.8", "tiktoken>=0.7", "regex>=2024.1",
+                "scipy>=1.13"]},
+        ],
+        "check": "import torch; from cosyvoice.cli.cosyvoice import CosyVoice2; print(torch.__version__, torch.cuda.is_available())",
+    },
 }
 
 
@@ -53,7 +86,14 @@ def state(eid):
     return "partial"
 
 
+def site_packages(eid):
+    d = folder(eid)
+    return d / "Lib" / "site-packages" if os.name == "nt" else next((d / "lib").glob("python*/site-packages"), d / "lib")
+
+
 def public(eid):
     s = SPECS[eid]
+    pk = [p for st in s["steps"] for p in st["packages"]]
     return {"id": eid, "name": s["name"], "gb": s["gb"], "state": state(eid), "folder": str(folder(eid)),
-            "packages": [p for st in s["steps"] for p in st["packages"]]}
+            "packages": pk[:3] + ([f"외 {len(pk) - 3}개"] if len(pk) > 3 else []),
+            "sources": [{"name": x["name"], "url": x["url"], "license": x["license"]} for x in s.get("sources", [])]}

@@ -52,7 +52,12 @@ def main(eid):
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "manifest.json").unlink(missing_ok=True)   # unfinished until every file is in
     emit(type="progress", pct=0, stage="받을 파일 확인하는 중")
-    files = [f for f in listing(spec["repo"], spec["revision"]) if model_files.wanted(f["path"], spec)]
+    files = []
+    for part in model_files.parts(eid):   # the main repository, then extra ones (each into its subfolder)
+        for f in listing(part["repo"], part["revision"]):
+            if model_files.wanted(f["path"], part):
+                files.append({**f, "src": f["path"], "path": f"{part['sub']}/{f['path']}" if part["sub"] else f["path"],
+                              "repo": part["repo"], "revision": part["revision"]})
     if not files:
         fail("받을 파일을 찾지 못했어요.")
     total = sum(f["size"] for f in files)
@@ -73,7 +78,7 @@ def main(eid):
             continue
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(out.name + ".part")
-        url = f"{HUB}/{spec['repo']}/resolve/{spec['revision']}/{f['path']}"
+        url = f"{HUB}/{f['repo']}/resolve/{f['revision']}/{f['src']}"
         base = done
 
         def report(got, size, name=f["path"]):
@@ -97,6 +102,7 @@ def main(eid):
 
     (dest / "manifest.json").write_text(json.dumps({
         "repo": spec["repo"], "revision": spec["revision"], "done_at": time.time(),
+        "parts": [{"repo": p["repo"], "revision": p["revision"], "sub": p["sub"]} for p in model_files.parts(eid)],
         "files": [{"path": f["path"], "size": f["size"]} for f in files],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     emit(type="result", data={"folder": str(dest), "files": len(files), "gb": round(total / 2**30, 2)})
