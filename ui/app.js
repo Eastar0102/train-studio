@@ -70,7 +70,11 @@ const S = {
   active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장이에요.', speed: 1.0, result: null, generating: false,
   playing: null, cache: {}, showReport: false, hover: null,
   cont: null, evalJobs: {}, confirm: null,   // cont: model id we continue training from
+  opts: loadOpts(),                          // engine id -> {setting key: value} changed under 고급 설정
 };
+function loadOpts() { try { return JSON.parse(localStorage.getItem('trainOpts') || '{}') || {}; } catch (e) { return {}; } }
+const saveOpts = () => { try { localStorage.setItem('trainOpts', JSON.stringify(S.opts)); } catch (e) { /* private mode */ } };
+const engOpts = (id) => (S.opts[id] = S.opts[id] || {});
 const player = new Audio();
 player.onended = () => { S.playing = null; render(); };
 
@@ -197,6 +201,8 @@ const A = {
   more: () => { S.clipLimit += 200; render(); },
   playClip: (key) => { const [ds, cid] = key.split('|'); play(`/api/datasets/${ds}/clips/${cid}/audio`, key); },
   toggleAdv: () => { S.adv = !S.adv; render(); },
+  preset: (n) => { S.epochs = Number(n); render(); },
+  resetOpts: () => { S.opts[effEngineId()] = {}; S.epochs = 8; saveOpts(); render(); },
   mode: (m) => { S.mode = m; render(); },
   start: () => (S.mode === 'clone' ? startClone() : startTrain()),
   jobAct: async (act) => {
@@ -335,6 +341,7 @@ async function startTrain() {
   try {
     const r = await api('/api/train', { body: {
       name: S.trainName || `${datasetsLabel()} 목소리`, engine: effEngineId(), mode: 'train', epochs: S.epochs,
+      options: { ...engOpts(effEngineId()), epochs: S.epochs },
       dataset_ids: [...S.picked], base_model_id: S.cont || (S.model === CUSTOM ? S.custom.model.id : null),
     } });
     S.trainJob = r.job; S.cont = null;
@@ -622,11 +629,45 @@ function step3() {
       <input class="field" style="height:40px" id="train-name" data-input="trainName" value="${esc(S.trainName)}" placeholder="${esc((datasetsLabel() || '내') + ' 목소리')}"></label>
     ${contNote()}
     <div class="note"><span style="color:var(--accent)">${I.info}</span><span>${esc(S.model === CUSTOM ? '불러온 가중치' : e.name)} 모델 · 문장 ${clipsN}개 (${fmtLen(total)})로 만들어요. 설정은 이 PC에 맞게 자동으로 정해 뒀으니 그대로 시작하면 돼요. <button class="btn ghost sm" style="height:auto;padding:0;color:var(--accent);text-decoration:underline" data-act="step" data-arg="1">바꾸기</button></span></div>
-    <div><button class="btn ghost" style="padding:0" data-act="toggleAdv" aria-expanded="${S.adv}">${S.adv ? '▾' : '▸'} 고급 설정 (몰라도 괜찮아요)</button>
-      ${S.adv ? `<div class="form" style="margin-top:8px"><label>학습 반복 횟수<input class="field" type="number" min="1" max="100" value="${S.epochs}" data-input="epochs"></label></div>` : ''}</div>
+    ${S.mode === 'train' ? advanced(e) : ''}
   </section>
   <div class="actions"><button class="btn" data-act="step" data-arg="2">이전 단계</button>
     <div class="right"><button class="btn primary" data-act="start" ${S.mode ? '' : 'disabled'}>${S.mode === 'clone' ? '바로 만들기' : '학습 시작'}</button></div></div>`;
+}
+
+// Training settings, drawn from what the engine declares. Empty fields stay automatic.
+const PRESETS = [[4, '빠르게', '빨리 들어보고 싶을 때'], [8, '보통', '대부분 이걸로 충분해요'], [15, '꼼꼼하게', '데이터가 30분 넘게 있을 때']];
+function advanced(e) {
+  const list = e.options || [];
+  if (!list.length) return '';
+  const mine = engOpts(e.id);
+  const changed = Object.keys(mine).length + (S.epochs !== 8 ? 1 : 0);
+  const head = `<button class="btn ghost adv-toggle" data-act="toggleAdv" aria-expanded="${S.adv}">${S.adv ? '▾' : '▸'} 고급 설정
+    <span class="small">${changed ? `${changed}개 바꿈` : '몰라도 괜찮아요. 모두 자동이에요'}</span></button>`;
+  if (!S.adv) return `<div>${head}</div>`;
+  const ep = list.find((o) => o.key === 'epochs');
+  const presets = ep ? `<div class="presets" role="radiogroup" aria-label="학습 정도">${PRESETS.map(([n, t, d]) =>
+    `<button class="preset ${S.epochs === n ? 'on' : ''}" role="radio" aria-checked="${S.epochs === n}" data-act="preset" data-arg="${n}">
+      <b>${t}</b><span>${ep.label.split(' (')[0]} ${n}회</span><span class="small">${d}</span></button>`).join('')}</div>` : '';
+  const field = (o) => {
+    const id = `opt-${o.key}`;
+    const v = o.key === 'epochs' ? S.epochs : mine[o.key];
+    const set = o.key === 'epochs' ? S.epochs !== o.default : v !== undefined;
+    const input = o.type === 'bool'
+      ? `<select class="field" id="${id}" data-change="opt" data-arg="${o.key}">
+          <option value="" ${v === undefined ? 'selected' : ''}>자동 (${esc(o.auto || '')})</option>
+          <option value="1" ${v === true ? 'selected' : ''}>켜기</option><option value="0" ${v === false ? 'selected' : ''}>끄기</option></select>`
+      : `<input class="field" id="${id}" type="number" inputmode="decimal" min="${o.min}" max="${o.max}" step="${o.step}"
+          value="${v === undefined || v === null ? '' : v}" placeholder="${o.auto ? '자동 · ' + esc(o.auto) : ''}" data-input="opt" data-change="opt" data-arg="${o.key}">`;
+    return `<div class="opt ${set ? 'set' : ''}"><label for="${id}">${esc(o.label)}</label>${input}<p class="small">${esc(o.hint)}</p></div>`;
+  };
+  const groups = [...new Set(list.map((o) => o.group))];
+  return `<div>${head}
+    <div class="advset">${presets}
+      ${groups.map((g) => `<fieldset class="optgroup"><legend>${esc(g)}</legend>${list.filter((o) => o.group === g).map(field).join('')}</fieldset>`).join('')}
+      <div class="small advfoot"><span>비워 둔 칸은 이 PC와 데이터에 맞게 자동으로 정해요. 바꾼 값은 다음 학습에도 기억해 둬요.</span>
+        ${changed ? '<button class="btn sm" data-act="resetOpts">모두 자동으로 되돌리기</button>' : ''}</div>
+    </div></div>`;
 }
 
 // ------------------------------------------------------------------ metrics & report
@@ -645,7 +686,10 @@ const SETTING = [
   ['batch', '한 번에 보는 문장 수 (batch)'], ['lr_sovits', '음색 학습률'], ['lr_gpt', '말투 학습률'], ['lr', '학습률'],
   ['text_low_lr_rate', '문장 부분 학습률 비율'], ['lora_rank', 'LoRA rank'],
   ['save_every_sovits', '음색 중간 저장 간격 (epoch)'], ['save_every_gpt', '말투 중간 저장 간격 (epoch)'],
+  ['fp16', '반정밀도 (fp16)'], ['seed', '난수 시드'],
 ];
+// which report row each 고급 설정 key ends up in, to mark the rows the user set by hand
+const OPT_ROW = { saves_sovits: 'save_every_sovits', saves_gpt: 'save_every_gpt' };
 const fmtNum = (v, pct) => (v == null ? '-' : pct ? (v * 100).toFixed(1) + '%' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('ko-KR') : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(3));
 const fmtDur = (sec) => {
   sec = Math.max(0, Math.round(sec || 0));
@@ -755,7 +799,10 @@ function reportView(rep, prefix) {
       <span class="pill ${flat ? '' : better ? 'ok' : 'warn'}">${flat ? '' : better ? '▲ ' : '▼ '}${flat ? word : `${amount} ${word}`}</span></div>`;
   }).join('');
   const stages = (rep.stages || []).map(([n, sec]) => `<div class="stagebar"><span>${esc(n)}</span><i><em style="width:${Math.max(1, (sec / totalSec) * 100)}%"></em></i><b>${fmtDur(sec)}</b></div>`).join('');
-  const settings = SETTING.filter(([k]) => st[k] != null && st[k] !== '').map(([k, l]) => `<tr><th>${l}</th><td>${esc(st[k])}</td></tr>`).join('');
+  const mine = new Set((st.changed || []).map((k) => OPT_ROW[k] || k));
+  const shown = (v) => (v === true ? '켜짐' : v === false ? '꺼짐' : v);
+  const settings = SETTING.filter(([k]) => st[k] != null && st[k] !== '').map(([k, l]) =>
+    `<tr><th>${l}</th><td>${esc(shown(st[k]))}${mine.has(k) ? ' <span class="small">직접 정함</span>' : ''}</td></tr>`).join('');
   const when = rep.started ? new Date(rep.started * 1000).toLocaleString('ko-KR') : '';
   return `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 결과</h2><span class="small">${when}${rep.status !== 'done' ? ' · 끝까지 하지 못했어요' : ''}</span></div>
     <div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
@@ -999,6 +1046,24 @@ function render() {
   }
 }
 
+// typing only stores the value; leaving the field (change) clamps it and redraws
+function setOpt(key, raw, commit) {
+  const e = engineById(effEngineId());
+  const o = e && (e.options || []).find((x) => x.key === key);
+  if (!o) return;
+  const mine = engOpts(e.id);
+  let v = raw === '' ? undefined : o.type === 'bool' ? raw === '1' : Number(raw);
+  if (v !== undefined && o.type !== 'bool') {
+    if (!Number.isFinite(v)) v = undefined;
+    else if (commit) v = Math.max(o.min, Math.min(o.max, o.type === 'int' ? Math.round(v) : v));
+  }
+  if (key === 'epochs') S.epochs = v === undefined ? o.default : v;
+  else if (v === undefined) delete mine[key];
+  else mine[key] = v;
+  saveOpts();
+  if (commit) render();
+}
+
 // ------------------------------------------------------------------ events
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('[data-act]');
@@ -1010,12 +1075,13 @@ document.addEventListener('input', (ev) => {
   const t = ev.target, k = t.dataset.input;
   if (k === 'text') { S.text = t.value; const c = document.getElementById('speak-count'); if (c) c.textContent = `${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기`; }
   else if (k === 'trainName') S.trainName = t.value;
-  else if (k === 'epochs') S.epochs = Math.max(1, Math.min(100, parseInt(t.value, 10) || 8));
+  else if (k === 'opt') setOpt(t.dataset.arg, t.value, false);
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target, k = t.dataset.change;
   if (!k) return;
   if (k === 'toggleDs') return A.toggleDs(t.dataset.arg);
+  if (k === 'opt') return setOpt(t.dataset.arg, t.value, true);
   if (k === 'audioFile') return uploadAudio([...t.files]);
   if (k === 'weightsFile') return uploadWeights([...t.files]);
   if (k === 'clipText' || k === 'clipInc') {

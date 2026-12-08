@@ -479,6 +479,7 @@ class TrainReq(BaseModel):
     mode: str = "train"            # train | clone
     base_model_id: Optional[str] = None
     epochs: int = 8
+    options: dict = {}             # engine settings from 고급 설정; empty or missing = automatic
 
 
 def gather_clips(ds_ids):
@@ -576,7 +577,10 @@ def train(req: TrainReq):
         shutil.rmtree(d)
         err(400, "학습에 쓸 문장이 없어요. 데이터를 정리했는지 확인해 주세요.")
     write_json(d / "train_clips.json", clips)
-    spec = eng.train_job(d, d / "train_clips.json", {"epochs": req.epochs, "base": base})
+    opts = eng.clean_options({"epochs": req.epochs, **(req.options or {})})
+    m["options"] = opts
+    spec = eng.train_job(d, d / "train_clips.json", {"epochs": opts.get("epochs", req.epochs), "base": base,
+                                                     "options": opts})
 
     def done(job):
         mm = read_json(d / "model.json")

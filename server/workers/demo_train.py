@@ -23,7 +23,9 @@ def main(model_dir, manifest, epochs):
     ck_dir = model_dir / "checkpoints"
     ck_dir.mkdir(parents=True, exist_ok=True)
     steps = 200
-    emit(type="info", data={"version": "데모 엔진", "epochs": epochs, "batch": 4, "lr": 0.0001,
+    opts = json.loads(os.environ.get("STUDIO_TRAIN_OPTS") or "{}")
+    emit(type="info", data={"version": "데모 엔진", "epochs": epochs, "batch": opts.get("batch") or 4, "lr": 0.0001,
+                            "changed": sorted(k for k in opts if k != "epochs"),
                             "steps": steps, "gpu_name": "없음 (흉내만 내요)"})
     rnd = random.Random(len(clips))
     marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}

@@ -272,3 +272,23 @@ table.kv td { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wr
 /* the stretch of cable already travelled lights up */
 .step:not(:first-child)::before { content: ""; position: absolute; left: -50%; right: 50%; top: 16px; height: 2px; background: transparent; }
 .step.done:not(:first-child)::before, .step.on:not(:first-child)::before { background: var(--accent); }
+
+/* advanced training settings: a recessed rack of channel strips, one per group */
+.adv-toggle { padding: 0; gap: 10px; height: auto; }
+.adv-toggle .small { font-weight: 400; }
+.advset { margin-top: 12px; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.preset { text-align: left; padding: 10px 12px; border-radius: var(--r-ctl); border: 1px solid var(--line2); background: var(--panel); display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.preset b { font-size: 14px; }
+.preset:hover:not(.on) { border-color: var(--accent-line); }
+.preset.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: #F5FAF9; }
+.optgroup { border: 0; border-top: 1px solid var(--line2); margin: 0; padding: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 18px; }
+.optgroup legend { font-size: 12px; font-weight: 700; color: var(--ink2); padding: 0 8px 0 0; }
+.opt { display: flex; flex-direction: column; gap: 5px; padding-left: 10px; border-left: 3px solid transparent; }
+.opt.set { border-left-color: var(--accent); }
+.opt label { font-size: 13px; font-weight: 600; }
+.opt .field { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.opt .field::placeholder { font-family: inherit; color: var(--muted); }
+.opt p { margin: 0; line-height: 1.55; }
+.advfoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 760px) { .presets { grid-template-columns: 1fr; } }

@@ -27,6 +27,30 @@ class Engine:
     license_note = ""
     train_time = "데이터 양에 따라 다름"
     stages = [["준비", 0, 10], ["학습", 10, 100]]   # label, from %, to % (shown on the training screen)
+    # Settings the user may change before training (shown under 고급 설정). Each is a dict:
+    #   key, group, label, hint, type (int|float|bool), min, max, step,
+    #   default (None = the engine decides), auto (what "자동" means, shown when left empty)
+    train_options = []
+
+    def clean_options(self, raw):
+        """Keep only known settings, as the right type and inside their range. Empty means automatic."""
+        out = {}
+        for o in self.train_options:
+            v = (raw or {}).get(o["key"])
+            if v is None or v == "":
+                v = o.get("default")
+                if v is None:
+                    continue
+            try:
+                if o["type"] == "bool":
+                    v = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+                else:
+                    v = (int if o["type"] == "int" else float)(v)
+                    v = max(o["min"], min(o["max"], v))
+            except (TypeError, ValueError):
+                continue
+            out[o["key"]] = v
+        return out
 
     def status(self, settings):
         return {"ready": False, "note": "아직 지원하지 않아요"}
@@ -40,7 +64,7 @@ class Engine:
             "can_train": self.can_train and st["ready"], "can_clone": self.can_clone and st["ready"],
             "ready": st["ready"], "note": st["note"], "license": self.license_note,
             "has_base": self.has_base, "train_time": self.train_time, "stages": self.stages,
-            "planned": isinstance(self, Planned),
+            "planned": isinstance(self, Planned), "options": self.train_options,
         }
 
     def before_train(self):
@@ -62,13 +86,19 @@ class DemoEngine(Engine):
     can_train = can_clone = has_base = True
     train_time = "약 30초 (데모)"
     stages = [["데이터 준비", 0, 10], ["음색 익히기", 10, 80], ["발음 다듬기", 80, 100]]
+    train_options = [
+        dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=100, step=1, default=8,
+             hint="데모에서는 숫자만 기록돼요."),
+        dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
+             default=None, auto="4", hint="데모에서는 숫자만 기록돼요."),
+    ]
 
     def status(self, settings):
         return {"ready": True, "note": "바로 쓸 수 있어요"}
 
     def train_job(self, model_dir, manifest, params):
         args = ["-m", "server.workers.demo_train", str(model_dir), str(manifest), str(params.get("epochs", 8))]
-        return {"args": args}
+        return {"args": args, "env": {"STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {})}}
 
     def synth(self, model, text, opts, out_path):
         # A babbling tone whose clarity grows with the checkpoint, so comparisons are audible.
@@ -104,6 +134,32 @@ class GPTSoVITS(Engine):
     train_time = "약 10~40분 (데이터 양에 따라)"
     disk_gb = 3   # checkpoints plus the features GPT-SoVITS extracts while training
     stages = [["데이터 분석", 0, 22], ["음색 익히기 (SoVITS)", 22, 62], ["말투 익히기 (GPT)", 62, 100]]
+    train_options = [
+        dict(key="epochs", group="반복", label="음색 학습 반복 (SoVITS)", type="int", min=1, max=50, step=1, default=8,
+             hint="목소리 결을 익히는 횟수예요. 늘리면 원래 목소리에 더 가까워지지만, 너무 많으면 소리가 갈라지거나 딱딱해질 수 있어요."),
+        dict(key="epochs_gpt", group="반복", label="말투 학습 반복 (GPT)", type="int", min=0, max=100, step=1,
+             default=None, auto="음색 반복의 약 2배",
+             hint="억양과 말 빠르기를 익히는 횟수예요. 0으로 두면 말투는 기본 모델 그대로 쓰고 학습 시간이 크게 줄어요."),
+        dict(key="saves_sovits", group="반복", label="음색 중간 결과 수", type="int", min=1, max=10, step=1,
+             default=None, auto="2개",
+             hint="학습 도중 몇 번 저장해 둘지예요. 많으면 나중에 더 골라 들을 수 있지만 저장 공간을 더 써요."),
+        dict(key="saves_gpt", group="반복", label="말투 중간 결과 수", type="int", min=1, max=10, step=1,
+             default=None, auto="3개", hint="말투 학습 도중 저장해 둘 횟수예요."),
+        dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
+             default=None, auto="그래픽카드에 맞춤",
+             hint="크면 빨리 끝나지만 메모리를 많이 써요. ‘메모리가 부족해요’ 오류가 나면 줄여 보세요."),
+        dict(key="fp16", group="메모리", label="반정밀도로 학습 (fp16)", type="bool", default=None, auto="켜짐",
+             hint="메모리를 아끼고 빨라요. 결과에서 지직거리는 소리가 나면 꺼 보세요."),
+        dict(key="lr_sovits", group="학습률", label="음색 학습률", type="float", min=0.00001, max=0.001, step=0.00001,
+             default=None, auto="0.0001",
+             hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 바뀌지만 불안정해질 수 있어요."),
+        dict(key="text_low_lr_rate", group="학습률", label="문장 부분 학습률 비율", type="float", min=0.1, max=1.0,
+             step=0.05, default=None, auto="0.4", hint="발음 관련 부분은 음색 학습률에 이 비율을 곱해 더 천천히 고쳐요."),
+        dict(key="lr_gpt", group="학습률", label="말투 학습률 (최대)", type="float", min=0.001, max=0.05, step=0.001,
+             default=None, auto="0.01", hint="말투 학습이 가장 빠를 때의 학습률이에요."),
+        dict(key="seed", group="기타", label="난수 시드", type="int", min=0, max=2 ** 31 - 1, step=1,
+             default=None, auto="1234", hint="같은 데이터와 설정, 같은 시드면 거의 같은 결과가 나와요. 다른 결과를 보고 싶을 때 바꿔 보세요."),
+    ]
     PORT = 9880
     # v2Pro base weights, relative to the GPT-SoVITS folder
     BASE = {"sovits": "GPT_SoVITS/pretrained_models/v2Pro/s2Gv2Pro.pth",
@@ -266,7 +322,8 @@ class GPTSoVITS(Engine):
         settings = config.load_settings()
         root = self._root(settings)
         env = {"GSV_ROOT": str(root), "GSV_PYTHON": self._python(settings, root),
-               "STUDIO_LANG": settings.get("language", "ko")}
+               "STUDIO_LANG": settings.get("language", "ko"),
+               "STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {})}
         base = params.get("base")
         if base:   # continue from another model: its preferred (or last) checkpoint, or imported weights
             start = self._pair(base, {"checkpoint": base.get("preferred"), "checkpoints": base.get("checkpoints")}, root)
