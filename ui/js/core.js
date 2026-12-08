@@ -73,6 +73,9 @@ const S = {
   clean: { vocals: false, dereverb: false },   // recording cleanup before preparing (needs GPT-SoVITS)
   setup: null, setupFound: null, setupAsk: false, setupPath: '',   // first-run checks (/api/setup)
   opts: loadOpts(),                          // engine id -> {setting key: value} changed under 고급 설정
+  // STT tab: its own steps, data choice and training, sharing datasets and clips with TTS
+  stt: { step: 1, picked: new Set(), name: '', epochs: 5, job: null, install: null, active: null,
+    hot: '', busy: false, tries: [], showReport: false, filter: 'all' },
 };
 function loadOpts() { try { return JSON.parse(localStorage.getItem('trainOpts') || '{}') || {}; } catch (e) { return {}; } }
 const saveOpts = () => { try { localStorage.setItem('trainOpts', JSON.stringify(S.opts)); } catch (e) { /* private mode */ } };
@@ -81,6 +84,14 @@ const player = new Audio();
 player.onended = () => { S.playing = null; render(); };
 
 const engineById = (id) => S.engines.find((e) => e.id === id);
-const effEngineId = () => (S.model === CUSTOM ? (S.custom.model && S.custom.model.arch) || '' : S.model);
-const pickedDs = () => S.datasets.filter((d) => S.picked.has(d.id));
+const isStt = () => S.view === 'stt';
+const kindOf = (m) => (m && m.kind) || 'tts';
+const ttsEngines = () => S.engines.filter((e) => e.kind !== 'stt');
+const effEngineId = () => (isStt() ? 'whisper' : S.model === CUSTOM ? (S.custom.model && S.custom.model.arch) || '' : S.model);
+// the data picked on the page in front (TTS and STT each keep their own choice)
+const pickedSet = () => (isStt() ? S.stt.picked : S.picked);
+const pickedDs = () => S.datasets.filter((d) => pickedSet().has(d.id));
+// training rounds: each tab remembers its own
+const curEpochs = () => (isStt() ? S.stt.epochs : S.epochs);
+const setEpochs = (n) => { if (isStt()) S.stt.epochs = n; else S.epochs = n; };
 const dsLen = (d) => (d.status === 'prepared' ? d.used_sec : d.raw_sec);

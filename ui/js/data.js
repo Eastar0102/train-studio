@@ -12,16 +12,20 @@ async function loadAll() {
   if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
   S.booted = true;
   if (!S.model) {
-    const ready = engines.find((e) => e.ready && e.id !== 'demo');
+    const ready = engines.find((e) => e.ready && e.id !== 'demo' && e.kind !== 'stt');
     S.model = (ready || engineById('demo') || engines[0]).id;
   }
   for (const d of datasets) if (d.status === 'preparing' && d.prepare_job) S.prepJobs[d.id] = { id: d.prepare_job };
   // a training still running (the window was reloaded): show its progress again
-  const running = models.find((m) => m.status === 'training' && m.job_id);
-  if (running && !S.trainJob) {
+  for (const running of models.filter((m) => m.status === 'training' && m.job_id)) {
+    const stt = kindOf(running) === 'stt';
+    if (stt ? S.stt.job : S.trainJob) continue;
     const job = await api(`/api/jobs/${running.job_id}`).catch(() => null);
-    if (job && ['queued', 'running', 'paused'].includes(job.status)) Object.assign(S, { trainJob: job, step: 3, model: running.engine });
+    if (!job || !['queued', 'running', 'paused'].includes(job.status)) continue;
+    if (stt) Object.assign(S.stt, { job, step: 3 });
+    else Object.assign(S, { trainJob: job, step: 3, model: running.engine });
   }
+  if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && ['queued', 'running'].includes(j.status)) || null;
 }
 async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
 async function refreshModels() { S.models = await api('/api/models'); }
@@ -51,6 +55,28 @@ async function pollJobs() {
         // the server writes the report and starts the checkpoint check just after the job ends
         setTimeout(async () => { await refreshModels().catch(() => {}); render(); }, 1500);
       }
+    }
+  }
+  const sj = S.stt.job;
+  if (sj && ['queued', 'running', 'paused'].includes(sj.status)) {
+    const job = await api(`/api/jobs/${sj.id}`).catch(() => null);
+    if (job) {
+      S.stt.job = job;
+      changed = true;
+      if (['done', 'failed', 'canceled'].includes(job.status)) {
+        await refreshModels();
+        setTimeout(async () => { await refreshModels().catch(() => {}); render(); }, 1500);
+      }
+    }
+  }
+  const ij = S.stt.install;
+  if (ij && ['queued', 'running'].includes(ij.status)) {
+    const job = await api(`/api/jobs/${ij.id}`).catch(() => null);
+    if (job) {
+      S.stt.install = job;
+      changed = true;
+      if (job.status === 'done') { S.engines = await api('/api/engines'); toast('학습 도구를 설치했어요. 이제 받아쓰기 모델을 학습할 수 있어요.'); }
+      else if (job.status === 'failed') toast(job.error || '설치하지 못했어요');
     }
   }
   if (S.setup && S.setup.job) {

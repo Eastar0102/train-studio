@@ -8,9 +8,9 @@ function render() {
   const sel = a && 'selectionStart' in a ? [a.selectionStart, a.selectionEnd] : null;
   const page = { tts: ttsPage, models: modelsPage, settings: settingsPage, home: homePage,
     llm: () => soonPage('LLM · 대화 모델', '말투, 업무, 지식을 학습시키는 대화 모델'),
-    stt: () => soonPage('STT · 음성 인식', '내 목소리와 전문 용어를 잘 알아듣는 받아쓰기 모델') }[S.view]();
+    stt: sttPage }[S.view]();
   document.getElementById('app').innerHTML = `<div class="shell">${sidebar()}<main>${page}</main></div>`;
-  const j = S.trainJob;
+  const j = isStt() ? S.stt.job : S.trainJob;
   document.title = j && j.status === 'running' ? `${Math.floor(j.pct)}% 학습 중 · 학습 스튜디오`
     : j && j.status === 'paused' ? `일시정지 · 학습 스튜디오`
     : j && j.status === 'done' ? '학습 완료 · 학습 스튜디오' : '학습 스튜디오';
@@ -31,7 +31,7 @@ function setOpt(key, raw, commit) {
     if (!Number.isFinite(v)) v = undefined;
     else if (commit) v = Math.max(o.min, Math.min(o.max, o.type === 'int' ? Math.round(v) : v));
   }
-  if (key === 'epochs') S.epochs = v === undefined ? o.default : v;
+  if (key === 'epochs') setEpochs(v === undefined ? o.default : v);
   else if (v === undefined) delete mine[key];
   else mine[key] = v;
   saveOpts();
@@ -50,6 +50,8 @@ document.addEventListener('input', (ev) => {
   if (k === 'text') { S.text = t.value; const c = document.getElementById('speak-count'); if (c) c.textContent = `${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기`; }
   else if (k === 'trainName') S.trainName = t.value;
   else if (k === 'setupPath') S.setupPath = t.value;
+  else if (k === 'sttName') S.stt.name = t.value;
+  else if (k === 'sttHot') S.stt.hot = t.value;
   else if (k === 'opt') setOpt(t.dataset.arg, t.value, false);
 });
 document.addEventListener('change', async (ev) => {
@@ -59,14 +61,15 @@ document.addEventListener('change', async (ev) => {
   if (k === 'opt') return setOpt(t.dataset.arg, t.value, true);
   if (k === 'audioFile') return uploadAudio([...t.files]);
   if (k === 'weightsFile') return uploadWeights([...t.files]);
-  if (k === 'clipText' || k === 'clipInc') {
+  if (k === 'sttFile') { const f = [...t.files]; t.value = ''; return sttTranscribe(f); }
+  if (k === 'clipText' || k === 'clipInc' || k === 'clipChk') {
     const [ds, cid] = t.dataset.arg.split('|');
-    const body = k === 'clipText' ? { text: t.value } : { include: t.checked };
+    const body = k === 'clipText' ? { text: t.value } : k === 'clipChk' ? { checked: t.checked } : { include: t.checked };
     try {
       const c = await api(`/api/datasets/${ds}/clips/${cid}`, { method: 'PATCH', body });
       const list = S.clips[ds];
       list[list.findIndex((x) => x.id === cid)] = c;
-      if (k === 'clipInc') render();
+      if (k !== 'clipText' || isStt()) render();
     } catch (e) { fail(e); }
   }
 });
@@ -87,7 +90,7 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
     zone.classList.toggle('hot', type === 'dragover');
     if (type === 'drop') {
       const files = [...ev.dataTransfer.files];
-      zone.dataset.drop === 'weights' ? uploadWeights(files) : uploadAudio(files);
+      ({ weights: uploadWeights, stt: sttTranscribe }[zone.dataset.drop] || uploadAudio)(files);
     }
   });
 }

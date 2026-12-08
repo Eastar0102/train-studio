@@ -1,4 +1,4 @@
-"""TTS engines. Each one knows how to describe itself, train, and speak.
+"""Engines. Each one knows how to describe itself, train, and speak (TTS) or listen (STT).
 
 To add a model family, subclass Engine and register it in ENGINES.
 """
@@ -19,6 +19,7 @@ from . import config
 
 class Engine:
     id = name = desc = ""
+    kind = "tts"          # tts: makes speech · stt: writes down speech
     tags = []
     rec_min = 10          # minutes of speech recommended for good training
     vram_gb = 8           # rough GPU memory needed for training
@@ -60,7 +61,7 @@ class Engine:
         st = self.status(settings)
         fit = None if gpu_gb is None else gpu_gb + 0.5 >= self.vram_gb
         return {
-            "id": self.id, "name": self.name, "desc": self.desc, "tags": self.tags,
+            "id": self.id, "kind": self.kind, "name": self.name, "desc": self.desc, "tags": self.tags,
             "rec_min": self.rec_min, "vram_gb": self.vram_gb, "fits_gpu": fit,
             "can_train": self.can_train and st["ready"], "can_clone": self.can_clone and st["ready"],
             "ready": st["ready"], "note": st["note"], "license": self.license_note,
@@ -333,6 +334,53 @@ class GPTSoVITS(Engine):
                 "env": env}
 
 
+# ---------------------------------------------------------------- Whisper (STT)
+def missing_packages():
+    """Training tools the studio's own Python still needs for Whisper fine-tuning."""
+    import importlib
+    import importlib.util
+    importlib.invalidate_caches()   # installed while the app runs
+    return [n for n in ("transformers", "peft") if importlib.util.find_spec(n) is None]
+
+
+class Whisper(Engine):
+    id, kind, name = "whisper", "stt", "Whisper"
+    desc = "OpenAI의 받아쓰기 모델(large-v3-turbo)에 내 목소리, 말버릇, 자주 쓰는 단어를 더 가르쳐요."
+    tags = ["한국어", "LoRA", "데이터 정리에도 써요"]
+    rec_min, vram_gb = 10, 6
+    can_train = can_resume = True
+    license_note = "MIT"
+    train_time = "약 5~20분 (데이터 양에 따라)"
+    disk_gb = 4   # the merged model and its converted copy, plus a small file per epoch
+    base_model = "openai/whisper-large-v3-turbo"
+    stages = [["준비", 0, 10], ["내 말 익히기", 10, 95], ["받아쓰기용으로 바꾸기", 95, 100]]
+    train_options = [
+        dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=30, step=1, default=5,
+             hint="문장 전체를 몇 번 볼지예요. 많을수록 내 말에 더 맞춰지지만, 너무 많으면 다른 사람 말이나 새 문장을 오히려 못 알아들을 수 있어요."),
+        dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
+             default=None, auto="그래픽카드에 맞춤",
+             hint="메모리가 부족하다는 오류가 나면 줄여 주세요."),
+        dict(key="lr", group="세부", label="학습률", type="float", min=0.000005, max=0.001, step=0.00001,
+             default=None, auto="0.0001", hint="한 번에 얼마나 크게 고칠지예요. 크면 빨리 배우지만 원래 실력을 잃기 쉬워요."),
+        dict(key="lora_rank", group="세부", label="LoRA rank", type="int", min=4, max=64, step=4, default=None, auto="16",
+             hint="새로 배우는 부분의 크기예요. 크면 더 많이 배울 수 있지만 중간 결과 파일이 커져요."),
+        dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
+             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+    ]
+
+    def status(self, settings):
+        miss = missing_packages()
+        if miss:
+            return {"ready": False, "note": f"학습 도구({', '.join(miss)})를 설치해야 해요"}
+        return {"ready": True, "note": "바로 학습할 수 있어요"}
+
+    def train_job(self, model_dir, manifest, params):
+        s = config.load_settings()
+        return {"args": ["-m", "server.workers.stt_train", str(model_dir), str(manifest)],
+                "env": {"STUDIO_TRAIN_OPTS": json.dumps(params.get("options") or {}),
+                        "STUDIO_STT_BASE": self.base_model, "STUDIO_LANG": s.get("language") or ""}}
+
+
 class Planned(Engine):
     def __init__(self, id, name, desc, tags, rec_min, vram_gb, license_note):
         self.id, self.name, self.desc, self.tags = id, name, desc, tags
@@ -351,4 +399,5 @@ ENGINES = {e.id: e for e in [
     Planned("xtts", "XTTS v2", "가볍고 설치가 간단해요. 상업적으로 쓰는 건 제한돼요.",
             ["가벼움", "비상업 라이선스"], 10, 8, "CPML (비상업)"),
     DemoEngine(),
+    Whisper(),
 ]}

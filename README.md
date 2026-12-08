@@ -36,6 +36,7 @@ An easy desktop app for training your own voice and language models. [English be
 - **이어서 학습 · 고르기 · 내보내기:** 마음에 드는 중간 결과를 기본 목소리로 정하거나, 끝난 모델에서 이어서 학습하거나, GPT-SoVITS 웹 UI에서 바로 쓸 수 있는 zip으로 내보내요.
 - **공간 관리:** 모델마다 쓰는 용량을 보여주고, 쓰지 않는 중간 결과를 정리하거나 모델을 지울 수 있어요.
 - **다른 프로그램에서 쓰기:** 앱이 켜져 있는 동안 이 PC의 스크립트나 프로그램이 학습한 목소리로 말하게 할 수 있어요(아래 '로컬 API').
+- **내 말을 알아듣는 받아쓰기(STT):** TTS용으로 올린 녹음을 그대로 써서 Whisper(large-v3-turbo)에 내 목소리, 말버릇, 자주 쓰는 단어를 LoRA로 가르쳐요. 받아쓰기가 맞는지 확인한 문장을 정답으로 삼고, 그중 일부를 남겨 두었다가 학습 전후의 틀린 글자 비율과 예시 문장으로 비교해 보여 줘요. 학습한 모델은 새 녹음을 정리할 때 받아쓰기 모델로 쓰거나, OpenAI와 같은 모양의 로컬 API로 다른 프로그램에서 부를 수 있어요.
 
 ## 지원 현황
 
@@ -44,7 +45,7 @@ An easy desktop app for training your own voice and language models. [English be
 | TTS | 데모 엔진 | ✅ 전체 흐름 동작 (실제 음성 대신 확인용 소리) |
 | TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 · 고급 설정 · 녹음 다듬기 · 멈춘 곳부터 이어 하기 · 점검과 추천 · 내보내기 |
 | TTS | F5-TTS · CosyVoice 2 · XTTS v2 | ⏳ 예정 |
-| STT | Whisper 파인튜닝 | ⏳ 예정 |
+| STT | Whisper large-v3-turbo (LoRA) | ✅ 받아쓰기 확인 · 학습 · 학습 전후 비교 · 멈춘 곳부터 이어 하기 · 데이터 정리에 쓰기 · 로컬 API |
 | LLM | Unsloth 등 | ⏳ 예정 |
 
 ## 설치 (Windows)
@@ -93,7 +94,18 @@ open("out.wav", "wb").write(wav)
 
 - `GET /v1/models`: 쓸 수 있는 모델(이름, id, 지금 쓰는 중간 결과)
 - `POST /v1/tts` (또는 `GET /v1/tts?model=...&text=...`): `model`(이름이나 id), `text`, `speed`(0.5~2), `checkpoint`(선택) → wav
+- `POST /v1/audio/transcriptions`: 받아쓰기. OpenAI의 받아쓰기 API와 같은 모양이라 `openai` 라이브러리에서 `base_url`만 바꾸면 돼요. `file`, `model`(학습한 STT 모델의 이름이나 id, 기본 모델은 `base`), `language`, `prompt`(자주 나오는 단어), `response_format`(`json`, `text`, `verbose_json`)
 - 이 PC 안에서만 열려 있고, 다른 웹사이트에서는 부를 수 없어요.
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="studio")
+print(client.audio.transcriptions.create(model="내 받아쓰기", file=open("meeting.m4a", "rb")).text)
+```
+
+### STT 학습 도구
+
+Whisper 학습에는 `transformers`와 `peft`가 필요해요. 새로 설치하면 함께 깔리고, 전에 설치했다면 STT 탭의 '학습 도구 설치하기'를 누르면 앱 전용 폴더(`.venv`)에 설치돼요. 기본 모델(`openai/whisper-large-v3-turbo`, 1.6GB)은 처음 학습할 때 한 번 내려받아요. 그래픽카드 메모리는 6GB 정도면 돼요.
 
 ## 라이선스 안내
 
@@ -127,12 +139,13 @@ open("out.wav", "wb").write(wav)
 - **Background jobs** with progress, ETA, pause/resume/cancel and listenable checkpoints.
 - **Live metrics and a report:** loss/accuracy charts while training; afterwards a report with the settings used, how each metric moved, and time per stage.
 - **Checkpoint advice:** every checkpoint reads sentences it never saw; Whisper scores clarity and a speaker model scores likeness. Combined with the training curves this yields one recommendation: use an earlier checkpoint, train more, or stop.
-- **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready voices. Local only, like the rest of the API.
+- **STT (Whisper) fine-tuning:** reuse the same recordings to teach Whisper large-v3-turbo your voice and vocabulary with LoRA. Clips you mark as correct are the ground truth; some are held out to compare the character error rate before and after, with example sentences. The result is converted for faster-whisper, can become the transcriber used for data prep, and is served by an OpenAI-compatible `POST /v1/audio/transcriptions`.
+- **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready models. Local only, like the rest of the API.
 - **Continue, choose, export, tidy:** set any checkpoint as the default voice, continue training a finished model into a new one, export a GPT-SoVITS-ready zip, and free disk space.
 
 ### Status
 
-Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. F5-TTS, CosyVoice 2, XTTS v2, STT (Whisper) and LLM tabs are planned.
+Early alpha. The full TTS flow works with a built-in demo engine. GPT-SoVITS (v2Pro) zero-shot cloning and fine-tuning work against a local GPT-SoVITS install; all outputs stay in Train Studio's own data folder. The STT tab fine-tunes Whisper large-v3-turbo with LoRA. F5-TTS, CosyVoice 2, XTTS v2 and the LLM tab are planned.
 
 ### Install (Windows)
 
@@ -146,8 +159,9 @@ server/app.py          HTTP API
 server/jobs.py         job queue: one worker subprocess at a time, pause/resume/cancel
 server/setup.py        first-run checks, finding GPT-SoVITS
 server/workers/        workers: prep (clean + split + transcribe), uvr_clean, demo_train, gsv_train,
-                       gsv_download, evaluate
-server/engines.py      TTS engines (demo, GPT-SoVITS, planned) and their training options
+                       stt_train (Whisper LoRA), gsv_download, evaluate
+server/engines.py      engines (TTS: demo, GPT-SoVITS, planned · STT: Whisper) and their training options
+server/stt.py          in-app transcription with faster-whisper (base or trained model)
 server/advice.py       checkpoint scores + curves -> recommendation
 server/weights.py      safe weight loading + model family detection
 ui/                    plain HTML/CSS/JS, no build step (ui/js/*.js load in order, one shared scope)

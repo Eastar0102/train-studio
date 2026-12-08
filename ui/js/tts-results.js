@@ -9,6 +9,8 @@ const METRIC = {
   gpt_acc: { label: '말투 정확도', tech: 'GPT top-3 정확도', hint: '다음 소리를 세 번 안에 맞히는 비율이에요. 높을수록 좋아요.', pct: true },
   loss: { label: '오차', tech: 'loss', hint: '학습이 잘될수록 낮아져요.', low: true },
   acc: { label: '정확도', tech: 'accuracy', hint: '학습이 잘될수록 높아져요.', pct: true },
+  cer: { label: '틀린 글자 비율', tech: 'CER', hint: '학습에 쓰지 않은 시험 문장을 받아썼을 때 틀린 글자의 비율이에요. 낮을수록 좋아요. 맨 앞 점이 학습 전이에요.', low: true, pct: true },
+  stt_loss: { label: '오차', tech: 'loss', hint: '학습 문장의 정답 글자를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
 };
 const SETTING = [
   ['version', '엔진'], ['gpu_name', '그래픽카드'], ['lang', '언어'],
@@ -18,6 +20,8 @@ const SETTING = [
   ['text_low_lr_rate', '문장 부분 학습률 비율'], ['lora_rank', 'LoRA rank'],
   ['save_every_sovits', '음색 중간 저장 간격 (epoch)'], ['save_every_gpt', '말투 중간 저장 간격 (epoch)'],
   ['fp16', '반정밀도 (fp16)'], ['seed', '난수 시드'],
+  ['base_model', '기본 모델'], ['train_clips', '학습 문장 수'], ['test_clips', '시험 문장 수'],
+  ['trainable_m', '새로 배우는 부분 (백만 개)'], ['precision', '계산 정밀도'],
 ];
 // which report row each 고급 설정 key ends up in, to mark the rows the user set by hand
 const OPT_ROW = { saves_sovits: 'save_every_sovits', saves_gpt: 'save_every_gpt' };
@@ -239,7 +243,7 @@ function trainProgress() {
 function step4() {
   const m = S.models.find((x) => x.id === S.active);
   if (!m) {
-    const ready = S.models.filter((x) => x.status === 'ready' && x.source !== 'imported');
+    const ready = S.models.filter((x) => x.status === 'ready' && x.source !== 'imported' && kindOf(x) === 'tts');
     return `<section class="card"><h2>어떤 모델을 써볼까요?</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc(engineById(x.engine)?.name || x.engine)}</span></span><button class="btn sm" data-act="toTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
   }
   const speeds = [[0.8, '느리게'], [1.0, '보통'], [1.2, '빠르게']].map(([v, l]) =>

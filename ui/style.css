@@ -328,3 +328,21 @@ table.kv td { color: var(--ink); font-variant-numeric: tabular-nums; overflow-wr
 .snip code, .snip pre { display: block; margin: 0; padding: 8px 10px; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-ctl);
   font-family: Consolas, 'Cascadia Mono', monospace; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
 .apibox p code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 11.5px; }
+
+/* ---------------------------------------------------------------- STT tab */
+.sttwhy { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.sttwhy .why { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.checkmeter { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); }
+.clip.checked { background: var(--ok-soft); }
+table.kv.sttex { table-layout: fixed; }
+table.kv.sttex th { width: auto; }
+.sttex td.miss { color: var(--warn-ink); background: var(--warn-soft); }
+.tryrow { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.sttcmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sttcmp > div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; background: var(--well); }
+.sttcmp > div.mine { background: var(--accent-soft); }
+.sttcmp p { margin: 0; line-height: 1.6; white-space: pre-wrap; }
+@media (max-width: 720px) { .sttcmp { grid-template-columns: 1fr; } }
+.bar i.indet { animation: indet 1.4s ease-in-out infinite; }
+@keyframes indet { 0% { margin-left: -60%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .bar i.indet { animation: none; } }

@@ -56,7 +56,7 @@ const A = {
     try { await api(`/api/models/${mid}/evaluate`, { method: 'POST' }); await refreshModels(); render(); } catch (e) { fail(e); }
   },
   playEval: (arg) => { const [mid, file] = arg.split('|'); play(`/api/models/${mid}/eval/${file}`, 'ev:' + arg); },
-  toggleDs: (id) => { S.picked.has(id) ? S.picked.delete(id) : S.picked.add(id); render(); },
+  toggleDs: (id) => { const p = pickedSet(); p.has(id) ? p.delete(id) : p.add(id); if (isStt()) ensureClips(); render(); },
   copySnippet: async (k) => {
     const text = (S.apiSnippets || {})[k] || '';
     try { await navigator.clipboard.writeText(text); toast('복사했어요.'); }
@@ -90,12 +90,12 @@ const A = {
     await refreshDatasets();
     render();
   },
-  filter: (f) => { S.filter = f; render(); },
+  filter: (f) => { if (isStt()) S.stt.filter = f; else S.filter = f; render(); },
   more: () => { S.clipLimit += 200; render(); },
   playClip: (key) => { const [ds, cid] = key.split('|'); play(`/api/datasets/${ds}/clips/${cid}/audio`, key); },
   toggleAdv: () => { S.adv = !S.adv; render(); },
-  preset: (n) => { S.epochs = Number(n); render(); },
-  resetOpts: () => { S.opts[effEngineId()] = {}; S.epochs = 8; saveOpts(); render(); },
+  preset: (n) => { setEpochs(Number(n)); render(); },
+  resetOpts: () => { const e = engineById(effEngineId()); S.opts[e.id] = {}; setEpochs(epochDefault(e)); saveOpts(); render(); },
   mode: (m) => { S.mode = m; render(); },
   start: () => (S.mode === 'clone' ? startClone() : startTrain()),
   jobAct: async (act) => {
@@ -107,6 +107,7 @@ const A = {
   toggleEvalTable: () => { S.showEvalTable = !S.showEvalTable; render(); },
   report: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; S.showReport = true; render(); },
   playCk: (name) => speakAndPlay(name, '안녕하세요. 학습 중간에 저장된 목소리예요.', 'ck:' + name),
+  sttReport: (mid) => { A.sttTry(mid); S.stt.showReport = true; render(); },
   toTry: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; render(); },
   speed: (v) => { S.speed = Number(v); render(); },
   generate: async () => {
@@ -122,7 +123,9 @@ const A = {
   watch: async (mid) => {
     const m = S.models.find((x) => x.id === mid);
     try {
-      S.trainJob = await api(`/api/jobs/${m.job_id}`);
+      const job = await api(`/api/jobs/${m.job_id}`);
+      if (kindOf(m) === 'stt') { Object.assign(S.stt, { job, step: 3 }); S.view = 'stt'; return render(); }
+      S.trainJob = job;
       Object.assign(S, { view: 'tts', step: 3, model: m.engine });
       render();
     } catch (e) { fail(e); }
@@ -141,7 +144,7 @@ const A = {
   doDeleteDs: async (id) => {
     try {
       const r = await api(`/api/datasets/${id}`, { method: 'DELETE' });
-      S.picked.delete(id); delete S.clips[id];
+      S.picked.delete(id); S.stt.picked.delete(id); delete S.clips[id];
       S.confirm = null; await Promise.all([refreshDatasets(), refreshModels()]);
       toast((r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.') + (r.models_kept ? ` 이 데이터로 만든 모델 ${r.models_kept}개는 그대로 쓸 수 있어요.` : ''));
       render();
@@ -172,6 +175,12 @@ const A = {
     if (!m) return;
     const st = (m.report || {}).settings || {};
     const known = new Set(S.datasets.map((d) => d.id));
+    if (kindOf(m) === 'stt') {
+      Object.assign(S.stt, { step: 3, job: null, name: m.name, epochs: (m.options || {}).epochs || S.stt.epochs,
+        picked: new Set((m.datasets || []).filter((d) => known.has(d))) });
+      if (m.options) { const { epochs, ...rest } = m.options; S.opts.whisper = rest; saveOpts(); }
+      S.view = 'stt'; S.adv = true; ensureClips(); return render();
+    }
     Object.assign(S, { view: 'tts', step: 3, model: m.engine, mode: 'train', trainJob: null, adv: true,
       cont: (m.continued_from && S.models.some((x) => x.id === m.continued_from.id)) ? m.continued_from.id : null,
       epochs: (m.options || {}).epochs || st.epochs_sovits || st.epochs || S.epochs, trainName: m.name,
@@ -183,7 +192,8 @@ const A = {
     try {
       const r = await api(`/api/models/${mid}/resume`, { method: 'POST' });
       await refreshModels();
-      Object.assign(S, { view: 'tts', step: 3, model: r.model.engine, trainJob: r.job });
+      if (kindOf(r.model) === 'stt') { Object.assign(S.stt, { job: r.job, step: 3 }); S.view = 'stt'; }
+      else Object.assign(S, { view: 'tts', step: 3, model: r.model.engine, trainJob: r.job });
       toast('마지막으로 저장한 지점부터 이어서 학습해요.'); render();
     } catch (e) { fail(e); }
   },
@@ -263,7 +273,7 @@ async function uploadAudio(files) {
     const r = await api(`/api/datasets/${ds.id}/files`, { body: fd });
     if (r.skipped.length) toast(`소리 파일이 아니라서 뺐어요: ${r.skipped.join(', ')}`);
     await refreshDatasets();
-    if (r.dataset.files.length) { S.picked.add(ds.id); S.showUpload = false; }
+    if (r.dataset.files.length) { pickedSet().add(ds.id); S.showUpload = false; }
   } catch (e) { fail(e); }
   S.uploading = false; render();
 }

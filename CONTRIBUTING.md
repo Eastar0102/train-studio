@@ -32,6 +32,7 @@ API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 �
 | API 추가 | `server/app.py` |
 | 데이터 정리 방식 개선 | `server/workers/prep.py`, `server/audio.py`, 녹음 다듬기는 `server/workers/uvr_clean.py` |
 | 새 TTS 엔진 연결 | `server/engines.py` + `server/workers/` |
+| STT 탭 | 화면 `ui/js/stt.js`, 학습 `server/workers/stt_train.py`, 받아쓰기 `server/stt.py` |
 | 가중치 종류 감지 | `server/weights.py`의 `SIGNATURES` |
 
 ## 새 엔진 붙이기
@@ -42,6 +43,7 @@ API 테스트는 임시 데이터 폴더로 실제 서버를 띄우고 데모 �
    - `synth(model, text, opts, out_path)`: 문장을 읽어 wav로 저장
    - `train_options`: 고급 설정에 보여줄 설정 목록(범위, 기본값, 쉬운 설명). 화면이 이 목록으로 저절로 그려지고, 서버가 범위를 검사해서 `params["options"]`로 넘겨줘요.
    - `can_resume = True`: 작업자가 같은 모델 폴더에서 다시 실행됐을 때 저장해 둔 지점부터 이어서 할 수 있다면
+   - `kind`: `"tts"`(기본) 또는 `"stt"`. 화면은 이 값으로 엔진과 모델을 탭별로 나눠요.
 2. 학습 작업자는 별도 프로세스로 돌고, 표준 출력으로 진행 상황을 알려요.
    ```
    @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}

@@ -8,13 +8,13 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import advice, audio, config, setup, weights
-from .engines import ENGINES
+from . import advice, audio, config, setup, stt, weights
+from .engines import ENGINES, missing_packages
 from .jobs import manager
 from .store import inside, new_id, read_json, safe_name, write_json
 
@@ -345,7 +345,8 @@ def prepare(ds_id: str, body: Optional[PrepReq] = None):
         write_json(d / "dataset.json", m)
 
     job = manager.submit("prepare", f"정리: {meta['name']}", ["-m", "server.workers.prep", ds_id],
-                         meta={"dataset_id": ds_id}, on_done=done, env={**env, "STUDIO_CLEAN": ",".join(steps)})
+                         meta={"dataset_id": ds_id}, on_done=done, env={**env, "STUDIO_CLEAN": ",".join(steps)},
+                         before=stt.release)
     meta.update(status="preparing", prepare_job=job.id)
     write_json(d / "dataset.json", meta)
     return job.public()
@@ -359,6 +360,7 @@ def clips(ds_id: str):
 class ClipPatch(BaseModel):
     text: Optional[str] = None
     include: Optional[bool] = None
+    checked: Optional[bool] = None   # a person listened and the text is right (what STT training trusts)
 
 
 @app.patch("/api/datasets/{ds_id}/clips/{cid}")
@@ -369,8 +371,13 @@ def patch_clip(ds_id: str, cid: str, body: ClipPatch):
         if c["id"] == cid:
             if body.text is not None:
                 c["text"] = body.text.strip()
+                c["checked"] = True
                 if "check" in c["flags"]:
                     c["flags"].remove("check")  # a person has looked at it now
+            if body.checked is not None:
+                c["checked"] = body.checked
+                if body.checked and "check" in c["flags"]:
+                    c["flags"].remove("check")
             if body.include is not None:
                 c["include"] = body.include
             write_json(d / "clips.json", cl)
@@ -443,6 +450,8 @@ def list_models(source: Optional[str] = None):
     out = [m for m in all_models() if not source or m["source"] == source]
     for m in out:
         m["size_mb"] = dir_mb(config.MODELS / m["id"])
+        if m.get("kind") == "stt":
+            m["for_prep"] = uses_for_prep(m["id"])
     return sorted(out, key=lambda m: -m["created"])
 
 
@@ -458,6 +467,9 @@ def delete_model(mid: str):
         err(409, "이 모델에서 이어서 만든 모델이 있어서 지울 수 없어요: " + ", ".join(x["name"] for x, _ in deps)
             + ". 그 모델을 먼저 지워 주세요.")
     freed = dir_mb(d) + dir_mb(config.OUTPUTS / mid)
+    if uses_for_prep(mid):
+        stt.release()
+        config.save_settings({"whisper_model": config.DEFAULTS["whisper_model"]})
     shutil.rmtree(d, ignore_errors=True)
     shutil.rmtree(config.OUTPUTS / mid, ignore_errors=True)
     return {"ok": True, "freed_mb": freed}
@@ -486,7 +498,11 @@ def tidy_model(mid: str):
     for c in cks:
         if c not in kept and Path(c["path"]).resolve() not in needed:
             Path(c["path"]).unlink(missing_ok=True)
+            if m.get("kind") == "stt" and inside(d, c["path"]):
+                shutil.rmtree(Path(c["path"]).with_suffix(""), ignore_errors=True)   # the LoRA adapter
     shutil.rmtree(d / "gsv", ignore_errors=True)   # training-time copies and features
+    if m.get("kind") == "stt":
+        (d / "state.pt").unlink(missing_ok=True)   # only needed to carry on a stopped training
     m["checkpoints"] = kept
     m["tidied"] = time.time()
     write_json(d / "model.json", m)
@@ -631,13 +647,15 @@ def train(req: TrainReq):
     eng = ENGINES.get(req.engine)
     if not eng:
         err(400, "알 수 없는 모델이에요")
+    if eng.kind == "stt" and (req.mode != "train" or req.base_model_id):
+        err(400, "받아쓰기 모델은 새로 학습만 할 수 있어요.")
     info = eng.info(config.load_settings())
     base = read_json(model_dir(req.base_model_id) / "model.json") if req.base_model_id else None
     clips = gather_clips(req.dataset_ids)
     mid = new_id("m-")
     d = config.MODELS / mid
     d.mkdir(parents=True)
-    m = {"id": mid, "name": req.name, "engine": req.engine, "source": req.mode, "status": "ready",
+    m = {"id": mid, "name": req.name, "engine": req.engine, "kind": eng.kind, "source": req.mode, "status": "ready",
          "datasets": req.dataset_ids, "base_model": req.base_model_id, "created": time.time(),
          "weights": (base or {}).get("weights", []), "ref": pick_reference(clips), "checkpoints": [],
          "clip_count": len(clips), "train_sec": round(sum(c["dur"] for c in clips), 1)}
@@ -680,6 +698,9 @@ def submit_training(eng, d, m, base):
         mm = read_json(d / "model.json")
         mm["status"] = {"done": "ready", "canceled": "canceled"}.get(job.status, "failed")
         mm["checkpoints"] = job.checkpoints
+        if mm.get("kind") == "stt" and job.status == "done" and job.result:
+            mm["stt"] = {k: job.result.get(k) for k in ("best", "base_cer", "cer", "history", "examples", "test_checked")}
+            mm["preferred"] = job.result.get("best")
         mm["report"] = build_report(job, mm, d)
         write_json(d / "model.json", mm)
         if job.status == "done" and m["engine"] in ("gpt_sovits", "demo"):
@@ -688,7 +709,7 @@ def submit_training(eng, d, m, base):
     m["status"] = "training"
     write_json(d / "model.json", m)
     job = manager.submit("train", f"학습: {m['name']}", spec["args"], meta={"model_id": mid, "engine": m["engine"]},
-                         on_done=done, before=eng.before_train,
+                         on_done=done, before=lambda: (stt.release(), eng.before_train()),
                          cwd=spec.get("cwd"), env=spec.get("env"), python=spec.get("python"))
     m["job_id"] = job.id
     write_json(d / "model.json", m)
@@ -736,6 +757,8 @@ def speak(mid: str, req: SpeakReq):
     eng = ENGINES.get(m["engine"])
     if not eng:
         err(400, "이 모델의 종류를 먼저 골라 주세요")
+    if eng.kind != "tts":
+        err(400, "받아쓰기(STT) 모델은 말하지 않아요. 받아쓰기로 써 보세요.")
     text = req.text.strip()[:500]
     if not text:
         err(400, "읽을 문장을 입력해 주세요")
@@ -952,7 +975,7 @@ def v1_models():
         if m.get("status") != "ready":
             continue
         names = [c["name"] for c in m.get("checkpoints") or []]
-        out.append({"id": m["id"], "name": m["name"], "engine": m["engine"], "source": m.get("source"),
+        out.append({"id": m["id"], "name": m["name"], "kind": m.get("kind", "tts"), "engine": m["engine"], "source": m.get("source"),
                     "checkpoint": m.get("preferred") or (names[-1] if names else None), "checkpoints": names})
     return out
 
@@ -979,6 +1002,115 @@ def v1_tts(req: V1Speak):
 def v1_tts_get(model: str, text: str, speed: float = 1.0, checkpoint: Optional[str] = None):
     """The same as POST, for trying it from a browser's address bar."""
     return v1_speak(V1Speak(model=model, text=text, speed=speed, checkpoint=checkpoint))
+
+
+# ------------------------------------------------------------------ STT: tools, transcribing, using a trained model
+def uses_for_prep(mid):
+    """True when data preparation transcribes with this trained model."""
+    w = config.load_settings().get("whisper_model") or ""
+    try:
+        return Path(w).resolve() == (config.MODELS / safe_name(mid) / "ct2").resolve()
+    except OSError:
+        return False
+
+
+@app.post("/api/stt/install")
+def stt_install():
+    """Install what Whisper fine-tuning needs into the studio's own Python (a few hundred MB, once)."""
+    miss = missing_packages()
+    if not miss:
+        err(400, "이미 설치돼 있어요.")
+    running = [j for j in manager.list() if j["kind"] == "install" and j["status"] in ("queued", "running")]
+    if running:
+        return running[0]
+    req = [line.split("#")[0].strip() for line in (config.ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
+    pins = [r for r in req if r and any(r.lower().startswith(n) for n in miss)] or miss
+    return manager.submit("install", "받아쓰기 학습 도구 설치", ["-m", "pip", "install", "--disable-pip-version-check", *pins],
+                          meta={"packages": pins}).public()
+
+
+def _stt_model(mid):
+    """(model json, folder to load) for a trained STT model id; ("", None) means the base model."""
+    if not mid or mid == "base":
+        return None, None
+    m = read_json(model_dir(mid) / "model.json")
+    if m.get("kind") != "stt":
+        err(400, "받아쓰기(STT) 모델이 아니에요.")
+    path = stt.model_path(m)
+    if not path:
+        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없어요 (지금 상태: {m.get('status')}).")
+    return m, path
+
+
+async def _upload_tmp(file):
+    tmp_dir = config.HOME / "tmp"
+    tmp_dir.mkdir(exist_ok=True)
+    name = safe_name(file.filename, "audio.wav")
+    if Path(name).suffix.lower() not in config.AUDIO_EXT:
+        err(400, "소리 파일(wav, mp3, m4a, flac 등)을 넣어 주세요.")
+    dst = tmp_dir / f"{new_id()}{Path(name).suffix.lower()}"
+    size = 0
+    with open(dst, "wb") as f:
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > 300 * 1024 ** 2:
+                f.close()
+                dst.unlink(missing_ok=True)
+                err(413, "파일이 너무 커요 (300MB까지).")
+            f.write(chunk)
+    return dst
+
+
+def _run_stt(src, path, hotwords=None, language=None):
+    try:
+        return stt.transcribe(src, path, gpu=not manager.busy_gpu(), language=language, hotwords=hotwords)
+    except HTTPException:
+        raise
+    except Exception as e:
+        err(500, f"받아쓰지 못했어요: {e}")
+    finally:
+        Path(src).unlink(missing_ok=True)
+
+
+@app.post("/api/stt/transcribe")
+async def stt_transcribe(file: UploadFile = File(...), model_id: str = Form(""), hotwords: str = Form("")):
+    _, path = _stt_model(model_id)
+    src = await _upload_tmp(file)
+    return _run_stt(src, path, hotwords)
+
+
+class UseForPrep(BaseModel):
+    on: bool = True
+
+
+@app.post("/api/models/{mid}/use-for-prep")
+def use_for_prep(mid: str, body: UseForPrep):
+    """Prepare new data (cut and transcribe recordings) with this trained model, or go back to the default."""
+    if body.on:
+        _, path = _stt_model(mid)
+        s = config.save_settings({"whisper_model": str(path)})
+    else:
+        s = config.save_settings({"whisper_model": config.DEFAULTS["whisper_model"]})
+    stt.release()
+    return s
+
+
+@app.post("/v1/audio/transcriptions")
+async def v1_transcriptions(file: UploadFile = File(...), model: str = Form("base"), language: str = Form(""),
+                            prompt: str = Form(""), response_format: str = Form("json")):
+    """Shaped like OpenAI's endpoint, so its client libraries work with base_url pointed here.
+    model: a trained STT model's id or name, or base / whisper-1 for the studio's default model."""
+    path = None
+    if model not in ("", "base", "whisper-1"):
+        m = api_model(model)
+        _, path = _stt_model(m["id"])
+    src = await _upload_tmp(file)
+    r = _run_stt(src, path, hotwords=prompt, language=language or None)
+    if response_format == "text":
+        return PlainTextResponse(r["text"])
+    if response_format == "verbose_json":
+        return {"text": r["text"], "language": r["language"], "duration": r["sec"], "segments": r["segments"]}
+    return {"text": r["text"]}
 
 
 app.mount("/", StaticFiles(directory=str(config.ROOT / "ui"), html=True), name="ui")

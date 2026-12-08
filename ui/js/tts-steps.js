@@ -6,7 +6,7 @@ function gpuBox() {
   const g = S.gpu;
   if (!g) return `<div style="display:flex;gap:8px;align-items:center">${I.chip}<b>그래픽카드</b></div><div class="small">찾지 못했어요 · CPU로 동작해요</div>`;
   const pct = Math.round((g.used_gb / g.total_gb) * 100);
-  const busy = S.trainJob && S.trainJob.status === 'running';
+  const busy = [S.trainJob, S.stt.job].some((j) => j && j.status === 'running');
   return `<div style="display:flex;gap:8px;align-items:center">${I.chip}<b>그래픽카드</b><span style="margin-left:auto;color:${busy ? 'var(--accent)' : 'var(--ok)'}">${busy ? '학습 중' : '사용 가능'}</span></div>
     <div class="small">${esc(g.name.replace('NVIDIA GeForce ', ''))} · ${g.total_gb}GB</div>
     <div class="bar"><i style="width:${pct}%"></i></div>
@@ -30,11 +30,11 @@ function sidebar() {
   </nav>`;
 }
 
-function stepper() {
-  const L = [['고르기', '모델과 녹음 데이터'], ['다듬기', '문장 자르고 받아쓰기'], ['학습', '내 목소리 익히기'], ['써보기', '듣고 내보내기']];
+const TTS_STEPS = [['고르기', '모델과 녹음 데이터'], ['다듬기', '문장 자르고 받아쓰기'], ['학습', '내 목소리 익히기'], ['써보기', '듣고 내보내기']];
+function stepper(L = TTS_STEPS, cur = S.step, act = 'step') {
   return `<div class="steps" role="tablist" aria-label="학습 단계">${L.map(([l, d], i) => {
-    const n = i + 1, on = S.step === n, done = n < S.step;
-    return `<button class="step ${on ? 'on' : ''} ${done ? 'done' : ''}" role="tab" aria-selected="${on}" data-act="step" data-arg="${n}">
+    const n = i + 1, on = cur === n, done = n < cur;
+    return `<button class="step ${on ? 'on' : ''} ${done ? 'done' : ''}" role="tab" aria-selected="${on}" data-act="${act}" data-arg="${n}">
       <span class="dot">${done ? I.checkW : n}</span><span><b>${l}</b><small>${d}</small></span></button>`;
   }).join('')}</div>`;
 }
@@ -60,8 +60,8 @@ function step1Block() {
 }
 
 function step1() {
-  const soon = S.engines.filter((e) => e.planned);
-  const cards = S.engines.filter((e) => !e.planned).map((e) => {
+  const soon = ttsEngines().filter((e) => e.planned);
+  const cards = ttsEngines().filter((e) => !e.planned).map((e) => {
     const [cls, txt] = engineFit(e);
     const on = S.model === e.id;
     return `<button class="pick ${on ? 'on' : ''}" role="radio" aria-checked="${on}" data-act="pickModel" data-arg="${e.id}">
@@ -84,7 +84,7 @@ function step1() {
         <span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.file)}</span>
         <span class="small">${r.ok ? (r.kind === 'config' ? '설정 파일' : `${r.size_mb}MB · 가중치 ${r.tensors}개 · ${r.params_m}M`) : esc(r.message)}</span></span>
         <span class="pill ${r.ok ? 'ok' : 'warn'}">${r.ok ? (r.kind === 'config' ? '읽음' : r.detected_label ? '자동 감지: ' + esc(r.detected_label) : '종류 모름') : '열지 않음'}</span></div>`).join('');
-    const archs = S.engines.filter((e) => e.id !== 'demo').map((e) => {
+    const archs = ttsEngines().filter((e) => e.id !== 'demo').map((e) => {
       const on = cm && cm.arch === e.id;
       return `<button class="chip ${on ? 'on' : ''}" role="radio" aria-checked="${on}" data-act="pickArch" data-arg="${e.id}">${esc(e.name)}</button>`;
     }).join('');
@@ -103,8 +103,45 @@ function step1() {
     </div>`;
   }
 
+  const e = engineById(effEngineId());
+  const sel = pickedDs();
+  const total = sel.reduce((a, d) => a + dsLen(d), 0);
+  const rec = (e ? e.rec_min : 10) * 60;
+  const enough = total >= rec;
+  const direct = S.model === CUSTOM && S.use === 'direct';
+  const checks = [];
+  if (sel.some((d) => d.status === 'raw')) checks.push([true, '정리 전 데이터는 다음 단계에서 자동으로 자르고 받아써요']);
+  if (sel.some((d) => d.status === 'prepared')) checks.push([true, '정리된 데이터는 확인한 문장만 학습에 써요']);
+  if (S.model === CUSTOM && cm) checks.push([!!cm.arch, cm.arch ? `가중치 파일을 확인했어요 · ${engineById(cm.arch)?.name}` : '가중치 파일의 모델 종류를 골라 주세요']);
+  if (e && e.fits_gpu === false) checks.push([false, `${e.name}은(는) 이 PC 메모리로는 빠듯해요. 느리거나 멈출 수 있어요.`]);
+  if (e && !e.ready) checks.push([false, `${e.name}: ${e.note}`]);
+  if (direct) checks.push([true, '바로 써보기는 데이터 없이도 할 수 있어요 (데이터가 있으면 목소리 참고용으로 써요)']);
+  else if (!sel.length) checks.push([false, '아직 고른 데이터가 없어요']);
+  const block = step1Block();
+
+  return `<div class="row"><div class="col-main">
+    <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
+      <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
+      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => `<div><b>${esc(e.name)}</b><span class="small">${esc(e.desc)}</span></div>`).join('')}</div></details>` : ''}</section>
+    ${dataCard('전에 올린 데이터를 다시 쓸 수 있어요. 여러 개를 함께 골라도 돼요.')}
+  </div>
+  <aside class="col-side">
+    <section class="card tight"><h2>선택 요약</h2>
+      <div><div class="small">모델</div><b style="font-size:16px">${S.model === CUSTOM ? '내 가중치' + (cm && cm.arch ? ` (${esc(engineById(cm.arch)?.name)})` : '') : esc(e ? e.name : '-')}</b></div>
+      <div style="display:flex;flex-direction:column;gap:6px"><span class="small">데이터 ${sel.length}개</span>
+        <div class="big-num"><b>${fmtLen(total)}</b><span class="small">/ 이 모델 권장 ${fmtLen(rec)} 이상</span></div>
+        <div class="bar mid ${enough ? 'full' : 'low'}"><i style="width:${Math.min(100, Math.round((total / rec) * 100))}%"></i></div></div>
+      <p class="sub" style="margin:0">${!sel.length ? (direct ? '데이터 없이 바로 써볼 수 있어요.' : '학습할 데이터를 골라 주세요.') : enough ? '충분해요. 고품질 학습을 할 수 있어요.' : `조금 부족해요. ${fmtLen(rec - total)} 정도 더 있으면 좋아요. 빠른 복제는 지금도 가능해요.`}</p></section>
+    <section class="card tight"><h2>자동 점검</h2><div class="checks">${checks.map(([ok, t]) => `<div class="check">${ok ? I.check : I.warn}<span>${esc(t)}</span></div>`).join('')}</div></section>
+  </aside></div>
+  <div class="actions"><div class="right">${block ? `<span class="hint-warn">${esc(block)}</span>` : ''}
+    <button class="btn primary" data-act="next1" ${block ? 'disabled' : ''}>${direct && !S.picked.size ? '바로 써보기' : '이걸로 정리 시작하기'}</button></div></div>`;
+}
+
+// the list of uploaded data with checkboxes, and the upload box (TTS and STT both pick from it)
+function dataCard(sub) {
   const dsRows = S.datasets.length ? S.datasets.map((d) => {
-    const on = S.picked.has(d.id);
+    const on = pickedSet().has(d.id);
     const st = d.status === 'prepared' ? ['ok', `정리 완료 · ${d.clip_count}문장`] : d.status === 'preparing' ? ['run', '정리 중'] : ['', '정리 필요'];
     if (S.confirm && S.confirm.id === d.id) {
       const used = d.used_by || [];
@@ -128,42 +165,9 @@ function step1() {
         <label class="btn">파일 선택<input type="file" multiple hidden accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg" data-change="audioFile"></label>
       </div></div>` : '';
 
-  // summary
-  const e = engineById(effEngineId());
-  const sel = pickedDs();
-  const total = sel.reduce((a, d) => a + dsLen(d), 0);
-  const rec = (e ? e.rec_min : 10) * 60;
-  const enough = total >= rec;
-  const direct = S.model === CUSTOM && S.use === 'direct';
-  const checks = [];
-  if (sel.some((d) => d.status === 'raw')) checks.push([true, '정리 전 데이터는 다음 단계에서 자동으로 자르고 받아써요']);
-  if (sel.some((d) => d.status === 'prepared')) checks.push([true, '정리된 데이터는 확인한 문장만 학습에 써요']);
-  if (S.model === CUSTOM && cm) checks.push([!!cm.arch, cm.arch ? `가중치 파일을 확인했어요 · ${engineById(cm.arch)?.name}` : '가중치 파일의 모델 종류를 골라 주세요']);
-  if (e && e.fits_gpu === false) checks.push([false, `${e.name}은(는) 이 PC 메모리로는 빠듯해요. 느리거나 멈출 수 있어요.`]);
-  if (e && !e.ready) checks.push([false, `${e.name}: ${e.note}`]);
-  if (direct) checks.push([true, '바로 써보기는 데이터 없이도 할 수 있어요 (데이터가 있으면 목소리 참고용으로 써요)']);
-  else if (!sel.length) checks.push([false, '아직 고른 데이터가 없어요']);
-  const block = step1Block();
-
-  return `<div class="row"><div class="col-main">
-    <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
-      <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
-      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => `<div><b>${esc(e.name)}</b><span class="small">${esc(e.desc)}</span></div>`).join('')}</div></details>` : ''}</section>
-    <section class="card"><div class="head-row"><div><h2>어떤 데이터로 학습할까요?</h2><p class="sub">전에 올린 데이터를 다시 쓸 수 있어요. 여러 개를 함께 골라도 돼요.</p></div>
+  return `<section class="card"><div class="head-row"><div><h2>어떤 데이터로 학습할까요?</h2><p class="sub">${sub}</p></div>
       <button class="btn" data-act="toggleUpload" aria-expanded="${S.showUpload}">${I.plus}새 데이터 올리기</button></div>
-      ${upload}<div style="display:flex;flex-direction:column;gap:8px">${dsRows}</div></section>
-  </div>
-  <aside class="col-side">
-    <section class="card tight"><h2>선택 요약</h2>
-      <div><div class="small">모델</div><b style="font-size:16px">${S.model === CUSTOM ? '내 가중치' + (cm && cm.arch ? ` (${esc(engineById(cm.arch)?.name)})` : '') : esc(e ? e.name : '-')}</b></div>
-      <div style="display:flex;flex-direction:column;gap:6px"><span class="small">데이터 ${sel.length}개</span>
-        <div class="big-num"><b>${fmtLen(total)}</b><span class="small">/ 이 모델 권장 ${fmtLen(rec)} 이상</span></div>
-        <div class="bar mid ${enough ? 'full' : 'low'}"><i style="width:${Math.min(100, Math.round((total / rec) * 100))}%"></i></div></div>
-      <p class="sub" style="margin:0">${!sel.length ? (direct ? '데이터 없이 바로 써볼 수 있어요.' : '학습할 데이터를 골라 주세요.') : enough ? '충분해요. 고품질 학습을 할 수 있어요.' : `조금 부족해요. ${fmtLen(rec - total)} 정도 더 있으면 좋아요. 빠른 복제는 지금도 가능해요.`}</p></section>
-    <section class="card tight"><h2>자동 점검</h2><div class="checks">${checks.map(([ok, t]) => `<div class="check">${ok ? I.check : I.warn}<span>${esc(t)}</span></div>`).join('')}</div></section>
-  </aside></div>
-  <div class="actions"><div class="right">${block ? `<span class="hint-warn">${esc(block)}</span>` : ''}
-    <button class="btn primary" data-act="next1" ${block ? 'disabled' : ''}>${direct && !S.picked.size ? '바로 써보기' : '이걸로 정리 시작하기'}</button></div></div>`;
+      ${upload}<div style="display:flex;flex-direction:column;gap:8px">${dsRows}</div></section>`;
 }
 
 // recording cleanup (before cutting): uses the separation models that come with GPT-SoVITS
@@ -199,55 +203,70 @@ function step2() {
   const sel = pickedDs();
   if (!sel.length) return `<div class="empty">고른 데이터가 없어요. 1단계에서 데이터를 골라 주세요.</div>`;
   const pending = sel.filter((d) => d.status !== 'prepared');
-  let prepCard = '';
-  if (pending.length) {
-    const rows = pending.map((d) => {
-      const j = S.prepJobs[d.id];
-      const running = j && j.status;
-      return `<div style="display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px">
-        <div style="display:flex;gap:10px;align-items:center"><b style="flex:1">${esc(d.name)}</b><span class="small">${fmtLen(d.raw_sec)}</span>
-        <span class="pill ${running ? 'run' : ''}">${running ? (j.status === 'queued' ? '순서 기다리는 중' : `${Math.round(j.pct)}%`) : '정리 전'}</span></div>
-        ${running ? `<div class="bar mid"><i style="width:${j.pct}%"></i></div><span class="small">${esc(j.stage)}${j.eta_sec != null ? ' · ' + fmtEta(j.eta_sec) : ''}</span>` : ''}
-        ${j && j.status === 'failed' ? `<span class="hint-warn">${esc(j.error)}</span>` : ''}</div>`;
-    }).join('');
-    const anyRunning = pending.some((d) => S.prepJobs[d.id]);
-    prepCard = `<section class="card"><div><h2>자동으로 정리하기</h2><p class="sub">녹음을 문장 단위로 자르고, 받아쓰기를 하고, 잡음이 많거나 너무 짧은 문장을 표시해요. 처음에는 받아쓰기 모델을 불러오느라 조금 걸려요.</p></div>
-      ${rows}${anyRunning ? '' : cleanBox()}<div><button class="btn primary" data-act="prepare" ${anyRunning ? 'disabled' : ''}>${anyRunning ? '정리하는 중…' : '정리 시작'}</button></div></section>`;
-  }
   const ready = sel.filter((d) => d.status === 'prepared');
-  let clipCard = '';
-  if (ready.length) {
-    const all = [];
-    for (const d of ready) for (const c of S.clips[d.id] || []) all.push({ ...c, ds: d.id });
-    const warnN = all.filter((c) => c.flags.length).length;
-    const shown = (S.filter === 'warn' ? all.filter((c) => c.flags.length) : all);
-    const inc = all.filter((c) => c.include);
-    const rows = shown.slice(0, S.clipLimit).map((c) => {
-      const key = `${c.ds}|${c.id}`;
-      const playing = S.playing === key;
-      const warn = c.flags.length > 0;
-      return `<div class="clip ${warn ? 'warn' : ''}">
-        <button class="round" data-act="playClip" data-arg="${key}" aria-label="${playing ? '정지' : '듣기'}">${playing ? I.pause : I.play}</button>
-        ${I.miniWave(playing ? 'var(--accent)' : '#AEB6C4')}
-        <span class="dur">${c.dur.toFixed(1)}초</span>
-        <label class="text"><span>${esc(c.label)}</span><input class="field" value="${esc(c.text)}" data-change="clipText" data-arg="${key}" id="clip-${esc(c.ds)}-${esc(c.id)}"></label>
-        <span class="pill ${warn ? 'warn' : 'ok'}">${warn ? c.flags.map((f) => FLAG[f] || f).join(' · ') : '정상'}</span>
-        <label class="inc"><input type="checkbox" ${c.include ? 'checked' : ''} data-change="clipInc" data-arg="${key}">학습에 포함</label></div>`;
-    }).join('');
-    const loading = ready.some((d) => !S.clips[d.id]);
-    clipCard = `<section class="card">
-      <div class="head-row"><div><h2>문장 확인하기</h2><p class="sub">${all.length}개 문장으로 잘라서 받아썼어요. 틀린 글자만 고치면 돼요. 노란색 표시만 확인해도 충분해요.</p></div>
-        <div class="chips" role="group" aria-label="보기">
-          <button class="chip ${S.filter === 'all' ? 'on' : ''}" aria-pressed="${S.filter === 'all'}" data-act="filter" data-arg="all">전체 ${all.length}</button>
-          <button class="chip ${S.filter === 'warn' ? 'on' : ''}" aria-pressed="${S.filter === 'warn'}" data-act="filter" data-arg="warn">확인 필요 ${warnN}</button></div></div>
-      ${loading ? '<div class="empty">문장을 불러오는 중…</div>' : rows || '<div class="empty">확인할 문장이 없어요.</div>'}
-      ${shown.length > S.clipLimit ? `<div><button class="btn sm" data-act="more">더 보기 (${shown.length - S.clipLimit}개 남음)</button></div>` : ''}
-      <div class="small">학습에 쓸 문장 <b style="color:var(--ink)">${inc.length}</b>개 · ${fmtLen(inc.reduce((a, c) => a + c.dur, 0))}</div>
-      ${ready.map(reprepNote).join('')}</section>`;
-  }
   const canNext = !pending.length && ready.length;
-  return `${prepCard}${clipCard}<div class="actions"><button class="btn" data-act="step" data-arg="1">이전 단계</button>
+  return `${prepCard(pending)}${clipCard(ready)}<div class="actions"><button class="btn" data-act="step" data-arg="1">이전 단계</button>
     <div class="right">${canNext ? '' : '<span class="hint-warn">모든 데이터를 정리해야 다음으로 갈 수 있어요</span>'}<button class="btn primary" data-act="step" data-arg="3" ${canNext ? '' : 'disabled'}>학습 준비하기</button></div></div>`;
+}
+
+// cutting and transcribing the recordings that are not prepared yet
+function prepCard(pending) {
+  if (!pending.length) return '';
+  const rows = pending.map((d) => {
+    const j = S.prepJobs[d.id];
+    const running = j && j.status;
+    return `<div style="display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--line);border-radius:10px">
+      <div style="display:flex;gap:10px;align-items:center"><b style="flex:1">${esc(d.name)}</b><span class="small">${fmtLen(d.raw_sec)}</span>
+      <span class="pill ${running ? 'run' : ''}">${running ? (j.status === 'queued' ? '순서 기다리는 중' : `${Math.round(j.pct)}%`) : '정리 전'}</span></div>
+      ${running ? `<div class="bar mid"><i style="width:${j.pct}%"></i></div><span class="small">${esc(j.stage)}${j.eta_sec != null ? ' · ' + fmtEta(j.eta_sec) : ''}</span>` : ''}
+      ${j && j.status === 'failed' ? `<span class="hint-warn">${esc(j.error)}</span>` : ''}</div>`;
+  }).join('');
+  const anyRunning = pending.some((d) => S.prepJobs[d.id]);
+  return `<section class="card"><div><h2>자동으로 정리하기</h2><p class="sub">녹음을 문장 단위로 자르고, 받아쓰기를 하고, 잡음이 많거나 너무 짧은 문장을 표시해요. 처음에는 받아쓰기 모델을 불러오느라 조금 걸려요.</p></div>
+    ${rows}${anyRunning ? '' : cleanBox()}<div><button class="btn primary" data-act="prepare" ${anyRunning ? 'disabled' : ''}>${anyRunning ? '정리하는 중…' : '정리 시작'}</button></div></section>`;
+}
+
+// the sentences of prepared data: listen, fix the text, choose what to train on.
+// On the STT tab each one can also be marked as checked: its text is then trusted as the right answer.
+function clipCard(ready) {
+  if (!ready.length) return '';
+  const stt = isStt();
+  const filter = stt ? S.stt.filter : S.filter;
+  const all = [];
+  for (const d of ready) for (const c of S.clips[d.id] || []) all.push({ ...c, ds: d.id });
+  const warnN = all.filter((c) => c.flags.length).length;
+  const todoN = all.filter((c) => c.include && !c.checked).length;
+  const shown = filter === 'warn' ? all.filter((c) => c.flags.length) : filter === 'todo' ? all.filter((c) => c.include && !c.checked) : all;
+  const inc = all.filter((c) => c.include);
+  const rows = shown.slice(0, S.clipLimit).map((c) => {
+    const key = `${c.ds}|${c.id}`;
+    const playing = S.playing === key;
+    const warn = c.flags.length > 0;
+    return `<div class="clip ${warn ? 'warn' : ''} ${stt && c.checked ? 'checked' : ''}">
+      <button class="round" data-act="playClip" data-arg="${key}" aria-label="${playing ? '정지' : '듣기'}">${playing ? I.pause : I.play}</button>
+      ${I.miniWave(playing ? 'var(--accent)' : '#AEB6C4')}
+      <span class="dur">${c.dur.toFixed(1)}초</span>
+      <label class="text"><span>${esc(c.label)}</span><input class="field" value="${esc(c.text)}" data-change="clipText" data-arg="${key}" id="clip-${esc(c.ds)}-${esc(c.id)}"></label>
+      <span class="pill ${warn ? 'warn' : 'ok'}">${warn ? c.flags.map((f) => FLAG[f] || f).join(' · ') : '정상'}</span>
+      ${stt ? `<label class="inc"><input type="checkbox" ${c.checked ? 'checked' : ''} data-change="clipChk" data-arg="${key}">글자가 맞아요</label>` : ''}
+      <label class="inc"><input type="checkbox" ${c.include ? 'checked' : ''} data-change="clipInc" data-arg="${key}">학습에 포함</label></div>`;
+  }).join('');
+  const loading = ready.some((d) => !S.clips[d.id]);
+  const chip = (id, label) => `<button class="chip ${filter === id ? 'on' : ''}" aria-pressed="${filter === id}" data-act="filter" data-arg="${id}">${label}</button>`;
+  const checkedN = inc.filter((c) => c.checked).length;
+  const sub = stt
+    ? `받아쓰기 모델은 이 글자를 정답으로 배워요. 문장을 들어 보고, 틀린 글자는 고치고, 맞으면 ‘글자가 맞아요’를 눌러 주세요. 고친 문장은 자동으로 확인한 것으로 쳐요.`
+    : `${all.length}개 문장으로 잘라서 받아썼어요. 틀린 글자만 고치면 돼요. 노란색 표시만 확인해도 충분해요.`;
+  return `<section class="card">
+    <div class="head-row"><div><h2>${stt ? '받아쓰기 확인하기' : '문장 확인하기'}</h2><p class="sub">${sub}</p></div>
+      <div class="chips" role="group" aria-label="보기">${chip('all', `전체 ${all.length}`)}${stt ? chip('todo', `아직 확인 안 함 ${todoN}`) : ''}${chip('warn', `확인 필요 ${warnN}`)}</div></div>
+    ${stt && inc.length ? `<div class="checkmeter"><div class="row" style="justify-content:space-between"><span class="small">확인한 문장 <b style="color:var(--ink)">${checkedN}</b> / ${inc.length}개</span>
+      <span class="small">${checkedN >= 30 ? '충분해요. 학습 전후 비교도 믿을 만해요.' : checkedN >= 6 ? '30개쯤 확인하면 학습 전후 비교가 더 정확해져요.' : '6개 이상 확인해야 학습 전후를 제대로 비교할 수 있어요.'}</span></div>
+      <div class="bar mid ${checkedN >= 30 ? 'full' : ''}"><i style="width:${Math.min(100, Math.round(checkedN / Math.min(30, inc.length) * 100))}%"></i></div></div>` : ''}
+    ${loading ? '<div class="empty">문장을 불러오는 중…</div>' : rows || '<div class="empty">확인할 문장이 없어요.</div>'}
+    ${shown.length > S.clipLimit ? `<div><button class="btn sm" data-act="more">더 보기 (${shown.length - S.clipLimit}개 남음)</button></div>` : ''}
+    <div class="small">학습에 쓸 문장 <b style="color:var(--ink)">${inc.length}</b>개 · ${fmtLen(inc.reduce((a, c) => a + c.dur, 0))}</div>
+    ${ready.map(reprepNote).join('')}</section>`;
 }
 
 function contNote() {
@@ -288,23 +307,28 @@ function step3() {
 }
 
 // Training settings, drawn from what the engine declares. Empty fields stay automatic.
-const PRESETS = [[4, '빠르게', '빨리 들어보고 싶을 때'], [8, '보통', '대부분 이걸로 충분해요'], [15, '꼼꼼하게', '데이터가 30분 넘게 있을 때']];
+const PRESETS = {
+  tts: [[4, '빠르게', '빨리 들어보고 싶을 때'], [8, '보통', '대부분 이걸로 충분해요'], [15, '꼼꼼하게', '데이터가 30분 넘게 있을 때']],
+  stt: [[3, '빠르게', '빨리 확인해 보고 싶을 때'], [5, '보통', '대부분 이걸로 충분해요'], [10, '꼼꼼하게', '데이터가 30분 넘게 있을 때']],
+};
+const epochDefault = (e) => ((e.options || []).find((o) => o.key === 'epochs') || {}).default || 8;
 function advanced(e) {
   const list = e.options || [];
   if (!list.length) return '';
   const mine = engOpts(e.id);
-  const changed = Object.keys(mine).length + (S.epochs !== 8 ? 1 : 0);
+  const ep0 = epochDefault(e), cur = curEpochs();
+  const changed = Object.keys(mine).length + (cur !== ep0 ? 1 : 0);
   const head = `<button class="btn ghost adv-toggle" data-act="toggleAdv" aria-expanded="${S.adv}">${S.adv ? '▾' : '▸'} 고급 설정
     <span class="small">${changed ? `${changed}개 바꿈` : '몰라도 괜찮아요. 모두 자동이에요'}</span></button>`;
   if (!S.adv) return `<div>${head}</div>`;
   const ep = list.find((o) => o.key === 'epochs');
-  const presets = ep ? `<div class="presets" role="radiogroup" aria-label="학습 정도">${PRESETS.map(([n, t, d]) =>
-    `<button class="preset ${S.epochs === n ? 'on' : ''}" role="radio" aria-checked="${S.epochs === n}" data-act="preset" data-arg="${n}">
+  const presets = ep ? `<div class="presets" role="radiogroup" aria-label="학습 정도">${(PRESETS[e.kind] || PRESETS.tts).map(([n, t, d]) =>
+    `<button class="preset ${cur === n ? 'on' : ''}" role="radio" aria-checked="${cur === n}" data-act="preset" data-arg="${n}">
       <b>${t}</b><span>${ep.label.split(' (')[0]} ${n}회</span><span class="small">${d}</span></button>`).join('')}</div>` : '';
   const field = (o) => {
     const id = `opt-${o.key}`;
-    const v = o.key === 'epochs' ? S.epochs : mine[o.key];
-    const set = o.key === 'epochs' ? S.epochs !== o.default : v !== undefined;
+    const v = o.key === 'epochs' ? cur : mine[o.key];
+    const set = o.key === 'epochs' ? cur !== o.default : v !== undefined;
     const input = o.type === 'bool'
       ? `<select class="field" id="${id}" data-change="opt" data-arg="${o.key}">
           <option value="" ${v === undefined ? 'selected' : ''}>자동 (${esc(o.auto || '')})</option>

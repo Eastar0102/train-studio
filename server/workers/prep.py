@@ -22,14 +22,14 @@ def emit(**ev):
 
 
 def load_whisper(name):
-    from faster_whisper import WhisperModel
+    from server.stt import open_model
     try:
         import torch
         if torch.cuda.is_available():
-            return WhisperModel(name, device="cuda", compute_type="float16"), "GPU"
+            return open_model(name, "cuda", "float16"), "GPU"
     except Exception as e:
         print(f"GPU로 받아쓰기 모델을 못 올려서 CPU로 해요: {e}")
-    return WhisperModel(name, device="cpu", compute_type="int8"), "CPU"
+    return open_model(name, "cpu", "int8"), "CPU"
 
 
 CLEAN_LABEL = {"vocals": "목소리만 남기는 중", "dereverb": "울림 줄이는 중"}

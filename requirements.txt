@@ -10,4 +10,7 @@ faster-whisper>=1.0
 safetensors
 torch  # install the CUDA build from pytorch.org for GPU training
 pyyaml
+# STT tab: Whisper fine-tuning (the app can also install these itself when they are missing)
+transformers>=4.45
+peft>=0.13
 requests
