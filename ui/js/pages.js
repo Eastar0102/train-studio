@@ -86,6 +86,49 @@ function gsvSetup() {
       <p class="small">기다리는 동안 ‘데모 엔진’으로 데이터 정리부터 써보기까지 흐름을 미리 해 볼 수 있어요.</p></div></div>`;
 }
 
+// ------------------------------------------------------------------ model files for engines not connected yet
+function modelFilesCard() {
+  const list = S.mfiles || [];
+  if (!list.length) return '';
+  const rows = list.map((f) => {
+    const j = f.job;
+    const gb = (mb) => `${(mb / 1024).toFixed(2)}GB`;
+    const lic = `<span class="pill ${f.commercial ? 'ok' : 'warn'}" title="${esc(f.license)}">${f.commercial ? '상업 이용 가능' : '비상업용'}</span>`;
+    let body;
+    if (j) {
+      const pct = Math.floor(j.pct || 0);
+      body = `<div class="setup-run"><div class="row" style="justify-content:space-between"><b>${j.status === 'queued' ? '순서 기다리는 중' : `받는 중 ${pct}%`}</b><span class="small">${esc(j.stage || '')}</span></div>
+        <div class="bar mid" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(f.name)} 받는 중"><i style="width:${pct}%"></i></div>
+        <div class="row" style="justify-content:space-between"><span class="small">멈추거나 앱을 닫아도 받은 부분은 남아서 다음에 이어 받아요.</span>
+          <button class="btn sm" data-act="mfStop" data-arg="${j.id}">멈추기</button></div></div>`;
+    } else if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfdel') {
+      body = `<div class="note warnnote"><span>받아 둔 ${esc(f.name)} 파일(${gb(f.size_mb)})을 지울까요? 되돌릴 수 없고, 다시 쓰려면 처음부터 받아야 해요.</span>
+        <span class="row"><button class="btn sm danger" data-act="mfDelete" data-arg="${f.id}">지우기</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+    } else if (S.confirm && S.confirm.id === f.id && S.confirm.what === 'mfget') {
+      body = `<div class="note warnnote"><span><b>${esc(f.repo)}</b>에서 약 <b>${f.gb}GB</b>를 <b class="path">${esc(f.folder)}</b>에 받아요. ${esc(f.about)}
+        라이선스는 <b>${esc(f.license)}</b>예요.${f.commercial ? '' : ' 개인 용도나 연구에만 쓸 수 있고, 돈을 받는 일에는 쓸 수 없어요.'}
+        지금은 받아 두기만 하고, 학습과 말하기는 다음 업데이트에서 연결해요.</span>
+        <span class="row"><button class="btn primary sm" data-act="mfGet" data-arg="${f.id}">받기 시작</button><button class="btn ghost sm" data-act="cancelConfirm">취소</button></span></div>`;
+    } else if (f.state === 'ready') {
+      body = `<div class="row"><span class="pill ok">받아 둠 · ${gb(f.size_mb)}</span><span class="small">파일 ${f.files.length}개</span>
+        <span style="flex:1"></span><button class="btn ghost sm" data-act="mfReveal" data-arg="${f.id}">폴더 열기</button>
+        <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
+    } else if (f.state === 'partial') {
+      body = `<div class="row"><span class="pill warn">받다 멈춤 · ${gb(f.size_mb)}</span>
+        <span style="flex:1"></span><button class="btn sm primary" data-act="mfGet" data-arg="${f.id}">이어 받기</button>
+        <button class="btn ghost sm" style="color:var(--bad)" data-act="mfAskDelete" data-arg="${f.id}">지우기</button></div>`;
+    } else {
+      body = `<div class="row"><span class="small">아직 받지 않았어요</span><span style="flex:1"></span>
+        <button class="btn sm" data-act="mfAsk" data-arg="${f.id}">내려받기 (약 ${f.gb}GB)</button></div>`;
+    }
+    return `<div class="mfile" id="mf-${f.id}"><div class="row" style="gap:8px;flex-wrap:wrap"><b>${esc(f.name)}</b>${lic}<span class="small">${esc(f.repo)} · ${esc(f.license)}</span></div>${body}</div>`;
+  }).join('');
+  const total = list.reduce((a, f) => a + (f.size_mb || 0), 0);
+  return `<section class="card"><h2>모델 파일 미리 받기</h2>
+    <p class="sub" style="margin:0">아직 학습 스튜디오에 연결하지 않은 TTS 모델의 공식 파일이에요. 미리 받아 두면 연결된 뒤 바로 쓸 수 있어요. 받기만 하고 파일을 열거나 실행하지는 않아요.${total ? ` 지금 ${fmtMB(total)}를 쓰고 있어요.` : ''}</p>
+    ${rows}</section>`;
+}
+
 function settingsPage() {
   const s = S.settings || { engines: { gpt_sovits: {} } };
   const g = s.engines.gpt_sovits || {};
@@ -94,6 +137,7 @@ function settingsPage() {
   return `<div><h1>설정</h1><p class="lead">대부분은 그대로 두면 돼요.</p></div>
     ${setupCard('settings')}
     <section class="card"><h2>모델 엔진</h2>${engRows}</section>
+    ${modelFilesCard()}
     <section class="card"><h2>GPT-SoVITS 연결</h2>
       <p class="sub" style="margin:0">GPT-SoVITS를 설치한 폴더(api_v2.py가 있는 곳)를 알려 주면 빠른 복제를 쓸 수 있어요. 통합 패키지라면 그 안의 runtime 폴더를 자동으로 써요.</p>
       <div class="form"><label>설치 폴더<input class="field" style="height:40px" id="set-sovits" value="${esc(g.path)}" placeholder="예: C:\\GPT-SoVITS"></label>

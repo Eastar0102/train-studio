@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import advice, audio, config, setup, stt, weights
+from . import model_files as engine_files   # (model_files() below lists a trained model's weights)
 from .engines import ENGINES, missing_packages
 from .jobs import manager
 from .store import inside, new_id, read_json, safe_name, write_json
@@ -1002,6 +1003,57 @@ def v1_tts(req: V1Speak):
 def v1_tts_get(model: str, text: str, speed: float = 1.0, checkpoint: Optional[str] = None):
     """The same as POST, for trying it from a browser's address bar."""
     return v1_speak(V1Speak(model=model, text=text, speed=speed, checkpoint=checkpoint))
+
+
+# ------------------------------------------------------------------ model files for engines not connected yet
+def _mf_job(eid):
+    return next((j for j in manager.list() if j["kind"] == "download" and j["meta"].get("engine") == eid
+                 and j["status"] in ("queued", "running", "paused")), None)
+
+
+def _mf_id(eid):
+    if eid not in engine_files.CATALOG:
+        err(404, "받을 수 있는 모델 파일이 아니에요")
+    return eid
+
+
+@app.get("/api/model-files")
+def list_model_files():
+    return [{**engine_files.public(eid), "job": _mf_job(eid)} for eid in engine_files.CATALOG]
+
+
+@app.post("/api/model-files/{eid}/download")
+def download_model_files(eid: str):
+    """Download (or carry on downloading) one engine's model files. Nothing is loaded or run."""
+    eid = _mf_id(eid)
+    running = _mf_job(eid)
+    if running:
+        return running
+    spec = engine_files.CATALOG[eid]
+    left = spec["gb"] - engine_files.disk_mb(eid) / 1024
+    free = shutil.disk_usage(config.HOME).free / 1024 ** 3
+    if left > free - 1:
+        err(400, f"저장 공간이 부족해요. {left:.1f}GB 정도가 더 필요한데 {free:.1f}GB만 남았어요.")
+    return manager.submit("download", f"모델 파일 받기: {spec['name']}", ["-m", "server.workers.hf_download", eid],
+                          meta={"engine": eid}).public()
+
+
+@app.delete("/api/model-files/{eid}")
+def delete_model_files(eid: str):
+    eid = _mf_id(eid)
+    if _mf_job(eid):
+        err(409, "내려받는 중이에요. 먼저 멈춘 뒤에 지워 주세요.")
+    return {"ok": True, "freed_mb": engine_files.remove(eid)}
+
+
+@app.post("/api/model-files/{eid}/reveal")
+def reveal_model_files(eid: str):
+    d = engine_files.folder(_mf_id(eid))
+    if not d.exists():
+        err(404, "아직 받은 파일이 없어요")
+    if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
+        os.startfile(str(d))
+    return {"path": str(d)}
 
 
 # ------------------------------------------------------------------ STT: tools, transcribing, using a trained model

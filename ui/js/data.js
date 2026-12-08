@@ -8,6 +8,7 @@ async function loadAll() {
   ]);
   Object.assign(S, { engines, datasets, models, settings });
   S.setup = await api('/api/setup').catch(() => S.setup);
+  await refreshModelFiles().catch(() => {});
   // first run with nothing usable yet: start on the page that says what to set up
   if (!S.booted && S.setup && S.setup.checks.some((c) => c.state === 'todo') && !models.length) S.view = 'home';
   S.booted = true;
@@ -27,6 +28,7 @@ async function loadAll() {
   }
   if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && ['queued', 'running'].includes(j.status)) || null;
 }
+async function refreshModelFiles() { S.mfiles = await api('/api/model-files'); }
 async function refreshDatasets() { S.datasets = await api('/api/datasets'); }
 async function refreshModels() { S.models = await api('/api/models'); }
 async function loadClips(dsId) { S.clips[dsId] = await api(`/api/datasets/${dsId}/clips`); }
@@ -77,6 +79,18 @@ async function pollJobs() {
       changed = true;
       if (job.status === 'done') { S.engines = await api('/api/engines'); toast('학습 도구를 설치했어요. 이제 받아쓰기 모델을 학습할 수 있어요.'); }
       else if (job.status === 'failed') toast(job.error || '설치하지 못했어요');
+    }
+  }
+  if ((S.mfiles || []).some((f) => f.job)) {
+    const was = S.mfiles.filter((f) => f.job).map((f) => f.job.id);
+    await refreshModelFiles().catch(() => {});
+    changed = true;
+    for (const id of was) {
+      if (S.mfiles.some((f) => f.job && f.job.id === id)) continue;
+      const job = await api(`/api/jobs/${id}`).catch(() => null);
+      if (!job) continue;
+      if (job.status === 'done') { toast(`${job.title.replace('모델 파일 받기: ', '')} 파일을 모두 받았어요.`); S.engines = await api('/api/engines'); }
+      else if (job.status === 'failed') toast(job.error || '받지 못했어요. 다시 누르면 이어서 받아요.');
     }
   }
   if (S.setup && S.setup.job) {

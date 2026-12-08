@@ -1,4 +1,5 @@
-"""Background jobs: each job is a worker subprocess run one at a time (they share the GPU).
+"""Background jobs: each job is a worker subprocess. GPU work (training, preparing, checking) runs one at a
+time because it shares the GPU; downloads and installs run in a second lane so they never hold that up.
 
 Workers talk to us on stdout. A line starting with "@@" is a JSON event:
   @@{"type": "progress", "pct": 42.0, "stage": "음색 익히기"}
@@ -98,12 +99,20 @@ class Job:
             self.log.append(f"[save error] {e}")
 
 
+NET_KINDS = {"download", "setup", "install"}   # only need the internet and the disk
+
+
 class JobManager:
     def __init__(self):
         self.jobs = {}
-        self.queue = deque()
+        self.queues = {"gpu": deque(), "net": deque()}
         self.cv = threading.Condition()
-        threading.Thread(target=self._loop, daemon=True).start()
+        for lane in self.queues:
+            threading.Thread(target=self._loop, args=(lane,), daemon=True).start()
+
+    @staticmethod
+    def lane(job):
+        return "net" if job.kind in NET_KINDS else "gpu"
 
     # ---- public API ----
     def submit(self, kind, title, args, meta=None, on_done=None, cwd=None, env=None, python=None, before=None):
@@ -112,8 +121,8 @@ class JobManager:
         job = Job(kind, title, cmd, cwd=cwd or str(config.ROOT), env=env, meta=meta, on_done=on_done, before=before)
         with self.cv:
             self.jobs[job.id] = job
-            self.queue.append(job)
-            self.cv.notify()
+            self.queues[self.lane(job)].append(job)
+            self.cv.notify_all()
         job.save()
         return job
 
@@ -148,8 +157,9 @@ class JobManager:
         if not job:
             return None
         with self.cv:
-            if job in self.queue:
-                self.queue.remove(job)
+            q = self.queues[self.lane(job)]
+            if job in q:
+                q.remove(job)
                 job.status = "canceled"
                 job.save()
                 return job.public()
@@ -166,10 +176,11 @@ class JobManager:
     def shutdown(self):
         """App is closing: drop what is queued and stop what runs, so no worker keeps the GPU."""
         with self.cv:
-            for job in list(self.queue):
-                job.status, job.error = "canceled", "앱이 꺼져서 멈췄어요."
-                job.save()
-            self.queue.clear()
+            for q in self.queues.values():
+                for job in list(q):
+                    job.status, job.error = "canceled", "앱이 꺼져서 멈췄어요."
+                    job.save()
+                q.clear()
         for job in list(self.jobs.values()):
             if job.proc and job.status in ("running", "paused"):
                 job.error = "앱이 꺼져서 멈췄어요."
@@ -189,7 +200,7 @@ class JobManager:
         return [j for j in self.jobs.values() if j.status in ("queued", "running", "paused")]
 
     def busy_gpu(self):
-        return any(j.status in ("running", "paused") for j in self.jobs.values())
+        return any(j.status in ("running", "paused") and self.lane(j) == "gpu" for j in self.jobs.values())
 
     # ---- internals ----
     @staticmethod
@@ -200,12 +211,13 @@ class JobManager:
         except psutil.Error:
             return []
 
-    def _loop(self):
+    def _loop(self, lane):
+        queue = self.queues[lane]
         while True:
             with self.cv:
-                while not self.queue:
+                while not queue:
                     self.cv.wait()
-                job = self.queue.popleft()
+                job = queue.popleft()
             keep_awake(True)
             try:
                 self._run(job)
@@ -213,7 +225,7 @@ class JobManager:
                 job.status, job.error = "failed", f"작업 관리 중 문제가 생겼어요: {e}"
                 job.save()
             with self.cv:
-                if not self.queue:
+                if not queue:   # the setting belongs to this lane's thread; the other lane keeps its own
                     keep_awake(False)
 
     def _run(self, job):

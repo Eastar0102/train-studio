@@ -44,7 +44,7 @@ An easy desktop app for training your own voice and language models. [English be
 |---|---|---|
 | TTS | 데모 엔진 | ✅ 전체 흐름 동작 (실제 음성 대신 확인용 소리) |
 | TTS | GPT-SoVITS (v2Pro) | ✅ 빠른 복제 · 고품질 학습 · 고급 설정 · 녹음 다듬기 · 멈춘 곳부터 이어 하기 · 점검과 추천 · 내보내기 |
-| TTS | F5-TTS · CosyVoice 2 · XTTS v2 | ⏳ 예정 |
+| TTS | F5-TTS · CosyVoice 2 · XTTS v2 | 📦 모델 파일 미리 받기·관리 (학습과 말하기는 ⏳ 예정) |
 | STT | Whisper large-v3-turbo (LoRA) | ✅ 받아쓰기 확인 · 학습 · 학습 전후 비교 · 멈춘 곳부터 이어 하기 · 데이터 정리에 쓰기 · 로컬 API |
 | LLM | Unsloth 등 | ⏳ 예정 |
 
@@ -103,6 +103,15 @@ client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="studio")
 print(client.audio.transcriptions.create(model="내 받아쓰기", file=open("meeting.m4a", "rb")).text)
 ```
 
+### 모델 파일 미리 받기
+
+설정 화면의 '모델 파일 미리 받기'에서 아직 연결하지 않은 TTS 모델(F5-TTS v1 Base, CosyVoice 2 0.5B, XTTS v2)의 공식 파일을 Hugging Face에서 받아 둘 수 있어요.
+
+- 저장소의 특정 버전(커밋)에 고정해서 받고, 필요한 파일만 골라 받아요(약 1.3GB · 3.8GB · 2GB).
+- 끊기거나 멈추면 이어 받고, 큰 파일은 SHA-256으로 손상 여부를 확인해요. 학습이나 데이터 정리 작업과 따로 돌아서 서로 기다리지 않아요.
+- `data/engines/weights/<모델>`에 저장되고, 받은 크기 확인 · 폴더 열기 · 지우기를 할 수 있어요.
+- 받기만 하고 파일을 열거나 실행하지 않아요. 라이선스(F5-TTS와 XTTS v2는 비상업)를 받기 전에 보여 줘요.
+
 ### STT 학습 도구
 
 Whisper 학습에는 `transformers`와 `peft`가 필요해요. 새로 설치하면 함께 깔리고, 전에 설치했다면 STT 탭의 '학습 도구 설치하기'를 누르면 앱 전용 폴더(`.venv`)에 설치돼요. 기본 모델(`openai/whisper-large-v3-turbo`, 1.6GB)은 처음 학습할 때 한 번 내려받아요. 그래픽카드 메모리는 6GB 정도면 돼요.
@@ -140,6 +149,7 @@ Whisper 학습에는 `transformers`와 `peft`가 필요해요. 새로 설치하�
 - **Live metrics and a report:** loss/accuracy charts while training; afterwards a report with the settings used, how each metric moved, and time per stage.
 - **Checkpoint advice:** every checkpoint reads sentences it never saw; Whisper scores clarity and a speaker model scores likeness. Combined with the training curves this yields one recommendation: use an earlier checkpoint, train more, or stop.
 - **STT (Whisper) fine-tuning:** reuse the same recordings to teach Whisper large-v3-turbo your voice and vocabulary with LoRA. Clips you mark as correct are the ground truth; some are held out to compare the character error rate before and after, with example sentences. The result is converted for faster-whisper, can become the transcriber used for data prep, and is served by an OpenAI-compatible `POST /v1/audio/transcriptions`.
+- **Model files ahead of time:** download the official files of F5-TTS, CosyVoice 2 and XTTS v2 (pinned revisions, only the needed files, resumable, SHA-256 checked) and manage them in Settings; connecting them for training and speech comes later.
 - **Local API:** `POST /v1/tts` with `{"model": <name or id>, "text": ...}` returns a wav while the app is open; `GET /v1/models` lists ready models. Local only, like the rest of the API.
 - **Continue, choose, export, tidy:** set any checkpoint as the default voice, continue training a finished model into a new one, export a GPT-SoVITS-ready zip, and free disk space.
 
@@ -162,6 +172,7 @@ server/workers/        workers: prep (clean + split + transcribe), uvr_clean, de
                        stt_train (Whisper LoRA), gsv_download, evaluate
 server/engines.py      engines (TTS: demo, GPT-SoVITS, planned · STT: Whisper) and their training options
 server/stt.py          in-app transcription with faster-whisper (base or trained model)
+server/model_files.py  pinned model files of engines not connected yet (download with workers/hf_download)
 server/advice.py       checkpoint scores + curves -> recommendation
 server/weights.py      safe weight loading + model family detection
 ui/                    plain HTML/CSS/JS, no build step (ui/js/*.js load in order, one shared scope)

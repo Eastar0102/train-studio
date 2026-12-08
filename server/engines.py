@@ -387,6 +387,9 @@ class Planned(Engine):
         self.rec_min, self.vram_gb, self.license_note = rec_min, vram_gb, license_note
 
     def status(self, settings):
+        from . import model_files
+        if self.id in model_files.CATALOG and model_files.state(self.id)[0] == "ready":
+            return {"ready": False, "note": "모델 파일은 받아 뒀어요. 학습과 말하기는 다음 업데이트에서 연결해요"}
         return {"ready": False, "note": "다음 업데이트에서 연결할 예정이에요"}
 
 

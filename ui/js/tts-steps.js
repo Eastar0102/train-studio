@@ -122,7 +122,11 @@ function step1() {
   return `<div class="row"><div class="col-main">
     <section class="card"><div><h2>어떤 모델로 학습할까요?</h2><p class="sub">모델마다 잘하는 게 달라요. 처음이라면 추천 모델 그대로 시작하면 돼요.</p></div>
       <div class="grid-cards" role="radiogroup" aria-label="기반 모델">${cards}${customCard}</div>${customPanel}
-      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => `<div><b>${esc(e.name)}</b><span class="small">${esc(e.desc)}</span></div>`).join('')}</div></details>` : ''}</section>
+      ${soon.length ? `<details class="soon"><summary>곧 추가될 모델 ${soon.length}개</summary><div class="soonlist">${soon.map((e) => {
+        const f = (S.mfiles || []).find((x) => x.id === e.id);
+        const st = !f ? '' : f.job ? `<span class="pill run">받는 중 ${Math.floor(f.job.pct || 0)}%</span>` : f.state === 'ready' ? '<span class="pill ok">파일 받아 둠</span>' : `<button class="btn ghost sm" data-act="mfGoto" data-arg="${e.id}">파일 미리 받기</button>`;
+        return `<div><span class="row" style="gap:8px"><b>${esc(e.name)}</b>${st}</span><span class="small">${esc(e.desc)}</span></div>`;
+      }).join('')}</div></details>` : ''}</section>
     ${dataCard('전에 올린 데이터를 다시 쓸 수 있어요. 여러 개를 함께 골라도 돼요.')}
   </div>
   <aside class="col-side">

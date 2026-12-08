@@ -346,3 +346,6 @@ table.kv.sttex th { width: auto; }
 .bar i.indet { animation: indet 1.4s ease-in-out infinite; }
 @keyframes indet { 0% { margin-left: -60%; } 100% { margin-left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .bar i.indet { animation: none; } }
+
+/* ---------------------------------------------------------------- model files (settings) */
+.mfile { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-panel); }

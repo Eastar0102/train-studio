@@ -26,7 +26,8 @@ def fail(msg):
     sys.exit(1)
 
 
-def download(url, part, retries=20):
+def download(url, part, retries=20, report=None):
+    """Download url into part, resuming what is there. report(have, total) replaces the default progress."""
     total = None
     for attempt in range(retries):
         have = part.stat().st_size if part.exists() else 0
@@ -47,9 +48,12 @@ def download(url, part, retries=20):
                         f.write(chunk)
                         have += len(chunk)
                         if time.time() - last > 1 and total:
-                            speed = (have - done0) / max(0.1, time.time() - t0)
-                            emit(type="progress", pct=round(85 * have / total, 2),
-                                 stage=f"내려받는 중 {have / 2**30:.1f} / {total / 2**30:.1f}GB · {speed / 2**20:.0f}MB/s")
+                            if report:
+                                report(have, total)
+                            else:
+                                speed = (have - done0) / max(0.1, time.time() - t0)
+                                emit(type="progress", pct=round(85 * have / total, 2),
+                                     stage=f"내려받는 중 {have / 2**30:.1f} / {total / 2**30:.1f}GB · {speed / 2**20:.0f}MB/s")
                             last = time.time()
                 if not total or have >= total:
                     return
