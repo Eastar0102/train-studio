@@ -160,9 +160,22 @@ class JobManager:
             q = self.queues[self.lane(job)]
             if job in q:
                 q.remove(job)
-                job.status = "canceled"
-                job.save()
-                return job.public()
+                job.status, job.ended = "canceled", time.time()
+                queued = True
+            else:
+                queued = False
+        if queued:   # never started: its owner still has to hear (a model would stay ‘training’)
+            if job.on_done:
+                try:
+                    job.on_done(job)
+                except Exception as e:
+                    job.log.append(f"[on_done error] {e}")
+            job.save()
+            return job.public()
+        if job.status == "running" and not job.proc:   # still in before(): _run sees this and does not start it
+            job.status = "canceled"
+            job.save()
+            return job.public()
         if job.proc and job.status in ("running", "paused"):
             job.status = "canceled"
             for p in reversed(self._tree(job.proc.pid)):
@@ -238,6 +251,8 @@ class JobManager:
         try:
             if job.before:
                 job.before()
+            if job.status == "canceled":   # canceled while getting ready
+                return
             job.proc = subprocess.Popen(
                 job.cmd, cwd=job.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,

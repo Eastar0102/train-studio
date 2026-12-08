@@ -27,7 +27,7 @@ async function loadAll() {
     else if (llm) Object.assign(S.llm, { job, step: 3, model: running.engine });
     else Object.assign(S, { trainJob: job, step: 3, model: running.engine });
   }
-  if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && !(j.meta || {}).engine && ['queued', 'running'].includes(j.status)) || null;
+  if (!S.stt.install) S.stt.install = (await api('/api/jobs').catch(() => [])).find((j) => j.kind === 'install' && !(j.meta || {}).engine && !(j.meta || {}).tool && ['queued', 'running'].includes(j.status)) || null;
 }
 async function refreshModelFiles() { S.mfiles = await api('/api/model-files'); }
 async function refreshEnvs() { S.envs = await api('/api/envs'); }

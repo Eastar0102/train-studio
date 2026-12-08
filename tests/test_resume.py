@@ -47,3 +47,28 @@ def test_stopped_training_resumes_from_last_save(tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_a_training_canceled_while_waiting_does_not_stay_training(tmp_path):
+    url, proc = start_server(tmp_path, STUDIO_DEMO_STEP="0.03")
+    try:
+        ds = make_prepared_dataset(url, tmp_path)
+        body = {"engine": "demo", "dataset_ids": [ds], "mode": "train", "options": {"epochs": 5}}
+        first = requests.post(f"{url}/api/train", json={**body, "name": "먼저"}).json()
+        second = requests.post(f"{url}/api/train", json={**body, "name": "기다림"}).json()
+        assert requests.get(f"{url}/api/jobs/{second['job']['id']}").json()["status"] == "queued"
+        requests.post(f"{url}/api/jobs/{second['job']['id']}/cancel")
+        m = requests.get(f"{url}/api/models/{second['model']['id']}").json()
+        assert m["status"] == "canceled"                                  # not stuck as ‘training’
+        assert requests.delete(f"{url}/api/models/{m['id']}").ok          # so it can be deleted (or resumed)
+        requests.post(f"{url}/api/jobs/{first['job']['id']}/cancel")
+        assert wait_job(url, first["job"]["id"])["status"] == "canceled"
+
+        # recordings cannot be added while a dataset is being cut and transcribed (they would be left out)
+        f = tmp_path / "datasets" / ds / "dataset.json"
+        f.write_text(f.read_text(encoding="utf-8").replace('"prepared"', '"preparing"'), encoding="utf-8")
+        r = requests.post(f"{url}/api/datasets/{ds}/files", files=[("files", ("a.wav", b"RIFF"))])
+        assert r.status_code == 409
+    finally:
+        proc.kill()
+        proc.wait()

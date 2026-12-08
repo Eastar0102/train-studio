@@ -146,7 +146,7 @@ def main(model_dir, data_file):
         sched.load_state_dict(state["sched"])
         history, step, first = [list(h) for h in state["history"]], int(state["step"]), state["epoch"] + 1
         for e, v in history:
-            if e:
+            if e and (ck_dir / f"epoch-{e}.json").exists():   # not every epoch is saved (중간 결과 수)
                 emit(type="checkpoint", name=f"{e}회", pct=round(8 + 89 * e / p["epochs"]), path=str(ck_dir / f"epoch-{e}.json"))
             if v is not None:
                 emit(type="metric", x=e * steps_per_epoch, values={"llm_val": round(v, 4)})

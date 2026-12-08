@@ -253,6 +253,8 @@ def create_dataset(body: NewDataset):
 async def upload_files(ds_id: str, files: List[UploadFile] = File(...)):
     d = ds_dir(ds_id)
     meta = read_json(d / "dataset.json")
+    if meta.get("status") == "preparing":   # the worker has already read the file list
+        err(409, "정리하는 중인 데이터예요. 끝나거나 중단한 뒤에 녹음을 더 넣어 주세요.")
     skipped = []
     for up in files:
         name = safe_name(up.filename, "audio.wav")
@@ -678,6 +680,8 @@ def busy(m):
     j = m.get("eval_job") and manager.get(m["eval_job"])
     if j and j.get("status") in ("queued", "running", "paused"):
         return "중간 결과를 점검하는 중이에요. 끝난 뒤에 해 주세요."
+    if _gguf_job(m):
+        return "GGUF 파일을 만드는 중이에요. 끝나거나 멈춘 뒤에 해 주세요."
     return None
 
 
@@ -869,7 +873,8 @@ def build_report(job, model, d):
     # what the model keeps: weights (TTS), adapters per epoch (STT, LLM), the converted model (STT)
     size = sum(f.stat().st_size for sub in ("weights", "ckpt", "ct2") if (d / sub).exists()
                for f in (d / sub).rglob("*") if f.is_file())
-    names = [(read_json(config.DATASETS / ds / "dataset.json") or {}).get("name", ds) for ds in model.get("datasets", [])]
+    where = config.LLM_DATA if model.get("kind") == "llm" else config.DATASETS
+    names = [(read_json(where / safe_name(ds) / "dataset.json") or {}).get("name", ds) for ds in model.get("datasets", [])]
     return {
         "status": pub["status"], "error": pub["error"], "engine": model["engine"],
         "started": pub["started"], "ended": end,
@@ -1199,7 +1204,7 @@ def export_model(mid: str, req: ExportReq):
 def reveal(mid: str):
     d = model_dir(mid)
     target = config.OUTPUTS / mid if (config.OUTPUTS / mid).exists() else d
-    if hasattr(os, "startfile"):
+    if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
         os.startfile(str(target))
     return {"path": str(target)}
 
@@ -1597,7 +1602,7 @@ def stt_install():
     miss = missing_packages()
     if not miss:
         err(400, "이미 설치돼 있어요.")
-    running = [j for j in manager.list() if j["kind"] == "install" and not j["meta"].get("engine")
+    running = [j for j in manager.list() if j["kind"] == "install" and not j["meta"].get("engine") and not j["meta"].get("tool")
                and j["status"] in ("queued", "running")]
     if running:
         return running[0]
