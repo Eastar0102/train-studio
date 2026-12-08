@@ -94,11 +94,25 @@ class Engine:
     def before_train(self):
         """Free GPU memory held by this engine before a training job starts."""
 
+    def holds_gpu(self):
+        """True while a speaking process this app started keeps the model loaded."""
+        return False
+
     def train_job(self, model_dir, manifest, params):
         raise NotImplementedError
 
     def synth(self, model, text, opts, out_path):
         raise NotImplementedError
+
+
+def one_on_gpu(keep):
+    """Only one speaking model stays loaded: switching models closes the others first (and Whisper's,
+    if the data step left it loaded), so a 12GB card never holds three models at once."""
+    for e in ENGINES.values():
+        if e is not keep and e.holds_gpu():
+            e.stop_server()
+    from . import stt
+    stt.release()
 
 
 # ---------------------------------------------------------------- demo
@@ -274,6 +288,9 @@ class GPTSoVITS(Engine):
 
     before_train = stop_server
 
+    def holds_gpu(self):
+        return bool(GPTSoVITS._proc and GPTSoVITS._proc.poll() is None)
+
     def _ensure_server(self, settings):
         with self._lock:
             if self._proc and self._proc.poll() is None:
@@ -327,6 +344,8 @@ class GPTSoVITS(Engine):
         lang = settings.get("language", "ko")
         # the server holds one pair of weights at a time; without the lock, a sentence asked for
         # while another checkpoint is loading (e.g. during the automatic check) is read in the wrong voice
+        if not self.holds_gpu():
+            one_on_gpu(self)
         with self._speak_lock:
             self._ensure_server(settings)
             for role, path in self._pair(model, opts, root).items():
@@ -438,6 +457,9 @@ class ServedEngine(Engine):
 
     before_train = stop_server
 
+    def holds_gpu(self):
+        return bool(self._proc and self._proc.poll() is None)
+
     def _start(self, cpu):
         import os
         import queue
@@ -495,6 +517,8 @@ class ServedEngine(Engine):
         if not st["ready"]:
             raise RuntimeError(st["note"])
         cpu = manager.busy_gpu()
+        if not self.holds_gpu():   # about to load: the model used before leaves the GPU first
+            one_on_gpu(self)
         with self._lock:
             p = self._proc
             if p and (p.poll() is not None or (self._cpu and not cpu)):   # died, or the GPU is free again

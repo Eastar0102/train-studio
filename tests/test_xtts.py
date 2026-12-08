@@ -119,3 +119,29 @@ def test_environment_api(tmp_path):
     finally:
         proc.kill()
         proc.wait()
+
+
+def test_switching_models_keeps_one_on_the_gpu(home, tmp_path, monkeypatch):
+    import soundfile as sf
+    from server.engines import CosyVoice2, F5TTS
+    for cls in (XTTS, CosyVoice2, F5TTS):
+        monkeypatch.setattr(cls, "todo", lambda self: [])
+        monkeypatch.setattr(cls, "serve_module", "tests.fake_xtts_serve")
+    monkeypatch.setattr(envs, "python", lambda eid: sys.executable)
+    ref = tmp_path / "ref.wav"
+    sf.write(str(ref), [0.0] * 24000, 24000)
+    model = {"ref": {"path": str(ref), "text": "안녕"}}
+    x, c, f = ENGINES["xtts"], ENGINES["cosyvoice2"], ENGINES["f5_tts"]
+    try:
+        x.synth(model, "하나", {}, tmp_path / "1.wav")
+        assert x.holds_gpu()
+        c.synth(model, "둘", {}, tmp_path / "2.wav")
+        assert c.holds_gpu() and not x.holds_gpu()
+        f.synth(model, "셋", {}, tmp_path / "3.wav")
+        assert f.holds_gpu() and not c.holds_gpu() and not x.holds_gpu()
+        kept = f._proc
+        f.synth(model, "넷", {}, tmp_path / "4.wav")
+        assert f._proc is kept           # the same model keeps its process
+    finally:
+        for e in (x, c, f):
+            e.stop_server()
