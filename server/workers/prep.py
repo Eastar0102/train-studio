@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -46,21 +47,37 @@ def clean_all(ds_dir, raw_files, steps, total_sec):
     done, out = 0.0, {}
     for f in raw_files:
         dst = out_dir / f"{f['name']}.{tag}.wav"
-        emit(type="progress", pct=1 + 38 * done / total_sec,
-             stage=f"녹음 다듬기 ({' → '.join(CLEAN_LABEL[s] for s in steps)}): {f['name']}")
+        label = f"녹음 다듬기 ({' → '.join(CLEAN_LABEL[s] for s in steps)}): {f['name']}"
+        emit(type="progress", pct=1 + 38 * done / total_sec, stage=label)
         if not dst.exists():
-            p = subprocess.run([py, "-s", script, root, str(ds_dir / "raw" / f["name"]), str(dst), ",".join(steps)],
-                               cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               env=dict(os.environ, PYTHONIOENCODING="utf-8"),
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            tail = (p.stdout + p.stderr).strip()
-            print(tail[-1500:], flush=True)
-            if p.returncode != 0 or not dst.exists():
-                low = tail.lower()
+            # the models read 44.1 kHz; one mono wav the script reads five minutes at a time
+            src = out_dir / f"{f['name']}.in.wav"
+            part = out_dir / f"{f['name']}.{tag}.part.wav"
+            to_wav(ds_dir / "raw" / f["name"], src, 44100)
+            p = subprocess.Popen([py, "-s", script, root, str(src), str(part), ",".join(steps)],
+                                 cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace", env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            tail = deque(maxlen=40)
+            for line in p.stdout:              # text mode splits tqdm's \r updates into lines too
+                line = line.strip()
+                if line.startswith("@@PART "):
+                    k, n = map(int, line.split()[1:3])
+                    emit(type="progress", pct=1 + 38 * (done + f["dur"] * k / n) / total_sec, stage=f"{label} · {k}/{n}")
+                elif line and "Processing" not in line:
+                    tail.append(line)
+            p.wait()
+            src.unlink(missing_ok=True)
+            text = "\n".join(tail)
+            print(text[-1500:], flush=True)
+            if p.returncode != 0 or not part.exists():
+                part.unlink(missing_ok=True)
+                low = text.lower()
                 emit(type="error", message="그래픽카드 메모리가 부족해서 녹음을 다듬지 못했어요. 다른 프로그램을 닫고 다시 해 보세요."
                      if "out of memory" in low else
                      f"‘{f['name']}’ 녹음을 다듬지 못했어요. ‘다듬기 없이’ 다시 정리하거나 아래 기록을 확인해 주세요.")
                 sys.exit(1)
+            part.replace(dst)                  # only a finished file counts as done
         out[f["name"]] = dst
         done += f["dur"]
     return out
