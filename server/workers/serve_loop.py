@@ -24,7 +24,7 @@ def files(env, need):
     d = Path(os.environ.get(env) or "")
     miss = [n for n in need if not (d / n).exists()]
     if miss:
-        reply(id=0, ok=False, error="모델 파일이 없어요: " + ", ".join(miss) + ". 모델 받기에서 다시 받아 주세요.")
+        reply(id=0, ok=False, error="모델 파일이 없습니다: " + ", ".join(miss) + ". 모델 받기에서 다시 받아 주세요.")
         sys.exit(1)
     return d
 
@@ -35,7 +35,7 @@ def serve(load, speak):
         state, device = load()
     except Exception as e:
         traceback.print_exc()
-        reply(id=0, ok=False, error=f"모델을 불러오지 못했어요: {e}"[:300])
+        reply(id=0, ok=False, error=f"모델을 불러오지 못했습니다: {e}"[:300])
         sys.exit(1)
     reply(id=0, ok=True, ready=True, device=device)
     for line in sys.stdin:

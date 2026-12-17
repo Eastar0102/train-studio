@@ -26,7 +26,7 @@ def main(model_dir, manifest, epochs):
     opts = json.loads(os.environ.get("STUDIO_TRAIN_OPTS") or "{}")
     emit(type="info", data={"version": "데모 엔진", "epochs": epochs, "batch": opts.get("batch") or 4, "lr": 0.0001,
                             "changed": sorted(k for k in opts if k != "epochs"),
-                            "steps": steps, "gpu_name": "없음 (흉내만 내요)"})
+                            "steps": steps, "gpu_name": "없음 (흉내만 냅니다)"})
     rnd = random.Random(len(clips))
     marks = {50: "25%", 100: "50%", 150: "75%", 200: "최종"}
     # resumed after a stop: report what was saved, then carry on after the last save (like a real trainer)
@@ -37,7 +37,7 @@ def main(model_dir, manifest, epochs):
             emit(type="checkpoint", name=name, pct=round(i / steps * 100), path=str(p))
             start = i + 1
     if start > 1:
-        print(f"저장해 둔 {start - 1}단계부터 이어서 해요.")
+        print(f"저장해 둔 {start - 1}단계부터 이어서 합니다.")
     for i in range(start, steps + 1):
         time.sleep(float(os.environ.get("STUDIO_DEMO_STEP") or (0.005 if os.environ.get("STUDIO_DEMO_FAST") else 0.15)))   # fast mode for automated tests
         pct = i / steps * 100

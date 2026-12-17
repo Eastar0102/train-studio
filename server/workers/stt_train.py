@@ -132,13 +132,13 @@ def main(model_dir, clips_file):
         split_file.write_text(json.dumps({"test": [c["id"] + c.get("dataset", "") for c in test], "checked": test_ok,
                                           "same": train == test}, ensure_ascii=False), encoding="utf-8")
     if not train:
-        emit(type="error", message="학습에 쓸 문장이 없어요. 30초보다 짧고 글자가 있는 문장이 필요해요.")
+        emit(type="error", message="학습에 쓸 문장이 없습니다. 30초보다 짧고 글자가 있는 문장이 필요합니다.")
         sys.exit(1)
     p["batch"] = min(p["batch"], len(train))
     random.seed(p["seed"])
     torch.manual_seed(p["seed"])
 
-    emit(type="progress", pct=1, stage="기본 모델 준비 (처음에는 1.6GB를 내려받아요)")
+    emit(type="progress", pct=1, stage="기본 모델 준비 (처음에는 1.6GB를 내려받습니다)")
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
     from peft import LoraConfig, PeftModel, get_peft_model
 
@@ -197,7 +197,7 @@ def main(model_dir, clips_file):
 
     if state:
         base_cer, base_hyps = state["base_cer"], state["base_hyps"]
-        print(f"저장해 둔 {state['epoch']}회까지 이어서 해요.", flush=True)
+        print(f"저장해 둔 {state['epoch']}회까지 이어서 합니다.", flush=True)
     else:
         emit(type="progress", pct=6, stage="학습 전 실력 재기")
         base_hyps = transcribe_test(model)
@@ -258,7 +258,7 @@ def main(model_dir, clips_file):
             with torch.autocast(dev, dtype=amp, enabled=cuda):
                 loss = model(input_features=features(b), labels=labels(b)).loss
             if not torch.isfinite(loss):
-                print("이번 묶음은 건너뛰어요 (값이 무한대로 튀었어요).", flush=True)
+                print("이번 묶음은 건너뜁니다 (값이 무한대로 튀었습니다).", flush=True)
                 opt.zero_grad(set_to_none=True)
                 continue
             scaler.scale(loss).backward()

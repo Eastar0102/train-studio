@@ -26,9 +26,9 @@ from server.audio import to_wav
 from server.store import read_json, write_json
 
 SENTENCES = {
-    "ko": ["오늘 저녁에는 친구들과 함께 맛있는 음식을 먹으러 갈 거예요.",
-           "이 문장은 학습한 목소리가 얼마나 또렷하게 읽는지 확인하려고 만들었어요.",
-           "창문을 열어 두면 시원한 바람이 방 안으로 들어와요."],
+    "ko": ["오늘 저녁에는 친구들과 함께 맛있는 음식을 먹으러 갈 것입니다.",
+           "이 문장은 학습한 목소리가 얼마나 또렷하게 읽는지 확인하려고 만들었습니다.",
+           "창문을 열어 두면 시원한 바람이 방 안으로 들어옵니다."],
     "en": ["We are going out for dinner with some friends this evening.",
            "This sentence checks how clearly the trained voice can read.",
            "If you open the window, a cool breeze comes into the room."],
@@ -72,7 +72,7 @@ def main(mid):
     texts = SENTENCES.get(lang, SENTENCES["en"])
     cks = [c["name"] for c in model.get("checkpoints", [])]
     if not cks:
-        emit(type="error", message="점검할 중간 결과가 없어요.")
+        emit(type="error", message="점검할 중간 결과가 없습니다.")
         sys.exit(1)
     names = ["base"] + cks
     out_dir = d / "eval"
@@ -91,7 +91,7 @@ def main(mid):
             r = requests.post(f"{url}/api/models/{mid}/speak", json={"text": text, "checkpoint": name,
                                                                       "eval_name": f"{ci:02d}_{si}"}, timeout=600)
             if not r.ok:
-                emit(type="error", message=f"{name}: 목소리를 만들지 못했어요 ({r.json().get('detail', r.status_code)})")
+                emit(type="error", message=f"{name}: 목소리를 만들지 못했습니다 ({r.json().get('detail', r.status_code)})")
                 sys.exit(1)
             row["files"].append(r.json()["path"])
             row["texts"].append(text)
@@ -140,7 +140,7 @@ def main(mid):
                 if line.startswith("@@"):
                     sims = json.loads(line[2:]).get("data", {})
             if not sims:
-                print("목소리 비교를 하지 못했어요:\n" + (p.stdout + p.stderr)[-1500:], flush=True)
+                print("목소리 비교를 하지 못했습니다:\n" + (p.stdout + p.stderr)[-1500:], flush=True)
             for row in rows:
                 vals = [sims[f] for f in row["files"] if f in sims]
                 row["sim"] = round(sum(vals) / len(vals), 4) if vals else None

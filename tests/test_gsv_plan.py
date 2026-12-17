@@ -83,7 +83,7 @@ def test_gpt_progress_moves_within_epochs_and_a_slowdown_is_reported(capsys):
             if e == 1 and i == 10:
                 assert abs(w.pos - (1 + 10 / 53)) < 1e-9 and r.note == ""   # the bar moves inside an epoch
     assert w.line(bar.format(e=5, p=1, i=1))
-    assert "느려졌어요" in r.note
+    assert "느려졌습니다" in r.note
     out = capsys.readouterr().out
     assert out.count("0.5분에서 4.0분으로") == 1 and "GPT 1/15회: 오차 1800.0, 정확도 40.0%" in out
     assert not w.line("Validation DataLoader 0: 100%")

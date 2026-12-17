@@ -29,7 +29,7 @@ def load_whisper(name):
         if torch.cuda.is_available():
             return open_model(name, "cuda", "float16"), "GPU"
     except Exception as e:
-        print(f"GPU로 받아쓰기 모델을 못 올려서 CPU로 해요: {e}")
+        print(f"GPU로 받아쓰기 모델을 못 올려서 CPU로 합니다: {e}")
     return open_model(name, "cpu", "int8"), "CPU"
 
 
@@ -73,9 +73,9 @@ def clean_all(ds_dir, raw_files, steps, total_sec):
             if p.returncode != 0 or not part.exists():
                 part.unlink(missing_ok=True)
                 low = text.lower()
-                emit(type="error", message="그래픽카드 메모리가 부족해서 녹음을 다듬지 못했어요. 다른 프로그램을 닫고 다시 해 보세요."
+                emit(type="error", message="그래픽카드 메모리가 부족해서 녹음을 다듬지 못했습니다. 다른 프로그램을 닫고 다시 해 보세요."
                      if "out of memory" in low else
-                     f"‘{f['name']}’ 녹음을 다듬지 못했어요. ‘다듬기 없이’ 다시 정리하거나 아래 기록을 확인해 주세요.")
+                     f"‘{f['name']}’ 녹음을 다듬지 못했습니다. ‘다듬기 없이’ 다시 정리하거나 아래 기록을 확인해 주세요.")
                 sys.exit(1)
             part.replace(dst)                  # only a finished file counts as done
         out[f["name"]] = dst
@@ -88,7 +88,7 @@ def main(ds_id):
     ds_dir = config.DATASETS / ds_id
     meta = read_json(ds_dir / "dataset.json")
     if not meta:
-        emit(type="error", message="데이터셋을 찾을 수 없어요.")
+        emit(type="error", message="데이터셋을 찾을 수 없습니다.")
         sys.exit(1)
     raw_files = [f for f in meta["files"]]
     total_sec = sum(f["dur"] for f in raw_files) or 1.0

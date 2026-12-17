@@ -91,8 +91,8 @@ class Runner:
         if code != 0:
             joined = "\n".join(tail)
             if "out of memory" in joined.lower():
-                fail("그래픽카드 메모리가 부족해요. 다른 프로그램을 닫거나 고급 설정에서 반복 횟수를 줄여 보세요.")
-            fail(f"{stage} 단계에서 멈췄어요. '자세한 기록 보기'에서 원인을 확인해 주세요.")
+                fail("그래픽카드 메모리가 부족합니다. 다른 프로그램을 닫거나 고급 설정에서 반복 횟수를 줄여 보세요.")
+            fail(f"{stage} 단계에서 멈췄습니다. '자세한 기록 보기'에서 원인을 확인해 주세요.")
         emit(type="progress", pct=hi, stage=stage)
 
 
@@ -125,9 +125,9 @@ class GptWatch:
                 t = self.times
                 if len(t) >= 2 and t[-1] > self.SLOW * min(t) and t[-1] > self.SLOW_MIN_SEC and not self.warned:
                     self.warned = True
-                    self.r.note = " · 그래픽카드 메모리가 꽉 차서 느려졌어요"
-                    print(f"GPT 한 회가 {min(t) / 60:.1f}분에서 {t[-1] / 60:.1f}분으로 느려졌어요. 그래픽카드 메모리가 꽉 차서 "
-                          "일부를 시스템 메모리로 옮겨 쓰는 것 같아요. 다른 프로그램을 닫거나, 지금까지 저장된 중간 결과를 써 보세요.",
+                    self.r.note = " · 그래픽카드 메모리가 꽉 차서 느려졌습니다"
+                    print(f"GPT 한 회가 {min(t) / 60:.1f}분에서 {t[-1] / 60:.1f}분으로 느려졌습니다. 그래픽카드 메모리가 꽉 차서 "
+                          "일부를 시스템 메모리로 옮겨 쓰는 것 같습니다. 다른 프로그램을 닫거나, 지금까지 저장된 중간 결과를 써 보세요.",
                           flush=True)
             if self.vals:
                 self._report()
@@ -233,7 +233,7 @@ def main(model_dir, manifest, epochs):
     model_dir = Path(model_dir).resolve()
     clips = json.loads(Path(manifest).read_text(encoding="utf-8"))
     if len(clips) < 4:
-        fail("학습하려면 문장이 4개 이상 필요해요. 데이터를 더 넣어 주세요.")
+        fail("학습하려면 문장이 4개 이상 필요합니다. 데이터를 더 넣어 주세요.")
 
     opts = json.loads(os.environ.get("STUDIO_TRAIN_OPTS") or "{}")
     pl = plan(opts, epochs, len(clips), free_vram_gb())
@@ -254,7 +254,7 @@ def main(model_dir, manifest, epochs):
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         print((p.stdout + p.stderr).strip()[-1500:], flush=True)
         if p.returncode != 0:
-            fail("이어서 학습할 가중치를 준비하지 못했어요. '자세한 기록 보기'를 확인해 주세요.")
+            fail("이어서 학습할 가중치를 준비하지 못했습니다. '자세한 기록 보기'를 확인해 주세요.")
     if os.environ.get("GSV_START_GPT"):
         start_s1 = os.environ["GSV_START_GPT"]
     emit(type="info", data={
@@ -297,7 +297,7 @@ def main(model_dir, manifest, epochs):
     s2_base = root / f"GPT_SoVITS/configs/s2{VERSION}.json"
     prep_done = exp / "prep.done"   # set once 1A-1C finished: a resumed run skips them
     if prep_done.exists():
-        print("이전에 분석해 둔 데이터를 그대로 써요.", flush=True)
+        print("이전에 분석해 둔 데이터를 그대로 씁니다.", flush=True)
         emit(type="progress", pct=22, stage="데이터 분석")
     else:
         # ---- 1A: text -> phonemes + BERT features
@@ -306,7 +306,7 @@ def main(model_dir, manifest, epochs):
         part = exp / "2-name2text-0.txt"
         text_lines = part.read_text(encoding="utf-8").strip("\n").split("\n") if part.exists() else []
         if not "".join(text_lines):
-            fail("문장을 분석하지 못했어요. 받아쓴 문장이 비어 있지 않은지 확인해 주세요.")
+            fail("문장을 분석하지 못했습니다. 받아쓴 문장이 비어 있지 않은지 확인해 주세요.")
         (exp / "2-name2text.txt").write_text("\n".join(text_lines) + "\n", encoding="utf-8")
         part.unlink()
 
@@ -382,7 +382,7 @@ def main(model_dir, manifest, epochs):
 
     s2_done = exp / "s2.done"
     if s2_done.exists():
-        print("음색 학습은 이미 끝나 있어요. 말투 학습부터 이어서 해요.", flush=True)
+        print("음색 학습은 이미 끝나 있습니다. 말투 학습부터 이어서 합니다.", flush=True)
     else:
         # GPT-SoVITS picks up from the last save in logs_s2_* by itself when it finds one
         r.run("GPT_SoVITS/s2_train.py", args=("--config", str(s2_cfg)), lo=22, hi=62,
@@ -390,12 +390,12 @@ def main(model_dir, manifest, epochs):
     s2_progress()
     sov_final = max(sov_dir.glob("*.pth"), key=lambda p: p.stat().st_mtime, default=None)
     if not sov_final:
-        fail("SoVITS 학습 결과 파일이 만들어지지 않았어요.")
+        fail("SoVITS 학습 결과 파일이 만들어지지 않았습니다.")
     s2_done.write_text("ok", encoding="utf-8")
 
     # ---- GPT (speaking style / prosody)
     if not s1_epochs:   # the user chose to keep the base speaking style
-        print("말투 학습은 건너뛰고 기본 말투 모델을 그대로 써요.", flush=True)
+        print("말투 학습은 건너뛰고 기본 말투 모델을 그대로 씁니다.", flush=True)
         final_gpt = start_s1 if Path(start_s1).is_absolute() else str(root / start_s1)
         for d in ("3-bert", "4-cnhubert", "5-wav32k", "7-sv_cn", f"logs_s2_{VERSION}", f"logs_s1_{VERSION}"):
             shutil.rmtree(exp / d, ignore_errors=True)
@@ -423,7 +423,7 @@ def main(model_dir, manifest, epochs):
     s1_progress()
     watch.finish()
     if not list(gpt_dir.glob("*.ckpt")):
-        fail("GPT 학습 결과 파일이 만들어지지 않았어요.")
+        fail("GPT 학습 결과 파일이 만들어지지 않았습니다.")
 
     # keep the finished weights, drop the bulky intermediate features
     # (the logs_* folders hold multi-GB resume checkpoints; the usable weights are in weights/)

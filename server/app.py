@@ -45,12 +45,12 @@ async def local_only(request, call_next):
     global SELF_URL
     host = request.headers.get("host", "")
     if _host_name(host) not in LOCAL_HOSTS:
-        return JSONResponse({"detail": "이 주소로는 열 수 없어요."}, status_code=403)
+        return JSONResponse({"detail": "이 주소로는 열 수 없습니다."}, status_code=403)
     origin = request.headers.get("origin")
     if origin is not None and origin.split("://", 1)[-1].lower() != host.lower():
-        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않아요."}, status_code=403)
+        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않습니다."}, status_code=403)
     if request.headers.get("sec-fetch-site") == "cross-site":
-        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않아요."}, status_code=403)
+        return JSONResponse({"detail": "다른 사이트에서 온 요청은 받지 않습니다."}, status_code=403)
     SELF_URL = str(request.base_url)
     resp = await call_next(request)
     resp.headers.setdefault("Cache-Control", "no-cache")   # UI files change with app updates
@@ -80,7 +80,7 @@ def recover_interrupted():
         if m.get("status") == "training":
             m["status"], changed = "interrupted", True
         if m.get("eval_job"):   # an evaluation that was running: let it be started again
-            m.update(eval_job=None, evaluation={"error": "앱이 꺼져서 점검이 멈췄어요. 다시 점검해 주세요."})
+            m.update(eval_job=None, evaluation={"error": "앱이 꺼져서 점검이 멈췄습니다. 다시 점검해 주세요."})
             changed = True
         if changed:
             write_json(p, m)
@@ -169,7 +169,7 @@ def setup_find():
     for f in setup.find_gsv():
         missing = [Path(b).name for b in base if not (Path(f) / b).exists()]
         out.append({"path": f, "ready": not missing,
-                    "note": "바로 쓸 수 있어요" if not missing else "v2Pro 기본 모델이 없어요: " + ", ".join(missing)})
+                    "note": "바로 쓸 수 있습니다" if not missing else "v2Pro 기본 모델이 없습니다: " + ", ".join(missing)})
     return {"found": sorted(out, key=lambda x: not x["ready"])}
 
 
@@ -181,7 +181,7 @@ class UseGsv(BaseModel):
 def setup_use(req: UseGsv):
     p = Path(req.path.strip().strip('"'))
     if not setup.is_gsv_folder(p):
-        err(400, "이 폴더에서 GPT-SoVITS(api_v2.py)를 찾지 못했어요. api_v2.py가 들어 있는 폴더를 골라 주세요.")
+        err(400, "이 폴더에서 GPT-SoVITS(api_v2.py)를 찾지 못했습니다. api_v2.py가 들어 있는 폴더를 골라 주세요.")
     s = config.save_settings({"engines": {"gpt_sovits": {"path": str(p.resolve())}}})
     return {"settings": s, "engines": engines()}
 
@@ -193,7 +193,7 @@ class DownloadGsv(BaseModel):
 @app.post("/api/setup/gsv/download")
 def setup_download(req: DownloadGsv):
     if any(j["kind"] == "setup" and j["status"] in ("queued", "running", "paused") for j in manager.list()):
-        err(400, "이미 내려받는 중이에요.")
+        err(400, "이미 내려받는 중입니다.")
     pkg = setup.gsv_package(gpu_info())
     dest = Path(req.dest or config.HOME / "engines")
     dest.mkdir(parents=True, exist_ok=True)
@@ -201,7 +201,7 @@ def setup_download(req: DownloadGsv):
     free = shutil.disk_usage(dest).free / 1024 ** 3
     need = pkg["gb"] * 2.4 - have   # the archive, plus what it unpacks to
     if free < need:
-        err(400, f"저장 공간이 부족해요. 내려받고 풀려면 {need:.0f}GB 정도가 필요한데 {free:.0f}GB만 남았어요. "
+        err(400, f"저장 공간이 부족합니다. 내려받고 풀려면 {need:.0f}GB 정도가 필요한데 {free:.0f}GB만 남았습니다. "
                  "다른 드라이브의 폴더를 고르거나 공간을 비워 주세요.")
 
     def done(job):
@@ -217,7 +217,7 @@ def setup_download(req: DownloadGsv):
 def ds_dir(ds_id):
     d = config.DATASETS / safe_name(ds_id)
     if not (d / "dataset.json").exists():
-        err(404, "데이터를 찾을 수 없어요")
+        err(404, "데이터를 찾을 수 없습니다")
     return d
 
 
@@ -259,7 +259,7 @@ async def upload_files(ds_id: str, files: List[UploadFile] = File(...)):
     d = ds_dir(ds_id)
     meta = read_json(d / "dataset.json")
     if meta.get("status") == "preparing":   # the worker has already read the file list
-        err(409, "정리하는 중인 데이터예요. 끝나거나 중단한 뒤에 녹음을 더 넣어 주세요.")
+        err(409, "정리하는 중인 데이터입니다. 끝나거나 중단한 뒤에 녹음을 더 넣어 주세요.")
     skipped = []
     for up in files:
         name = safe_name(up.filename, "audio.wav")
@@ -294,12 +294,12 @@ def delete_dataset(ds_id: str):
     meta = read_json(d / "dataset.json") or {}
     job = meta.get("prepare_job") and manager.get(meta["prepare_job"])
     if meta.get("status") == "preparing" and job and job.get("status") in ("queued", "running", "paused"):
-        err(409, "정리하는 중인 데이터예요. 끝나거나 중단한 뒤에 지워 주세요.")
+        err(409, "정리하는 중인 데이터입니다. 끝나거나 중단한 뒤에 지워 주세요.")
     users = [m for m in all_models() if ds_id in (m.get("datasets") or [])]
     for m in users:
         why = busy(m)
         if why:
-            err(409, f"‘{m['name']}’ 모델이 이 데이터를 쓰고 있어요. " + why)
+            err(409, f"‘{m['name']}’ 모델이 이 데이터를 쓰고 있습니다. " + why)
     root = d.resolve()
     for m in users:
         ref = m.get("ref") or {}
@@ -328,11 +328,11 @@ def clean_env(steps):
     st = config.load_settings()
     root = eng._root(st)
     if not eng.status(st)["ready"]:
-        err(400, "녹음 다듬기에는 GPT-SoVITS가 필요해요. 설정에서 먼저 연결해 주세요.")
+        err(400, "녹음 다듬기에는 GPT-SoVITS가 필요합니다. 설정에서 먼저 연결해 주세요.")
     from .workers.uvr_clean import MODELS
     missing = [MODELS[x] for x in steps if not (root / "tools/uvr5/uvr5_weights" / MODELS[x]).exists()]
     if missing:
-        err(400, "GPT-SoVITS 폴더에 녹음 다듬기 모델이 없어요: " + ", ".join(missing))
+        err(400, "GPT-SoVITS 폴더에 녹음 다듬기 모델이 없습니다: " + ", ".join(missing))
     return {"GSV_ROOT": str(root), "GSV_PYTHON": eng._python(st, root)}
 
 
@@ -394,14 +394,14 @@ def patch_clip(ds_id: str, cid: str, body: ClipPatch):
             meta["used_sec"] = round(sum(x["dur"] for x in cl if x["include"]), 1)
             write_json(d / "dataset.json", meta)
             return c
-    err(404, "문장을 찾을 수 없어요")
+    err(404, "문장을 찾을 수 없습니다")
 
 
 @app.get("/api/datasets/{ds_id}/clips/{cid}/audio")
 def clip_audio(ds_id: str, cid: str):
     p = ds_dir(ds_id) / "clips" / f"{safe_name(cid)}.wav"
     if not p.exists():
-        err(404, "소리 파일이 없어요")
+        err(404, "소리 파일이 없습니다")
     return FileResponse(p, media_type="audio/wav")
 
 
@@ -409,7 +409,7 @@ def clip_audio(ds_id: str, cid: str):
 def llm_dir(did):
     d = config.LLM_DATA / safe_name(did)
     if not (d / "dataset.json").exists():
-        err(404, "데이터를 찾을 수 없어요")
+        err(404, "데이터를 찾을 수 없습니다")
     return d
 
 
@@ -479,13 +479,13 @@ async def llm_upload(did: str, files: List[UploadFile] = File(...)):
     for up in files:
         name = safe_name(up.filename, "data.txt")
         if Path(name).suffix.lower() not in llm_data.TEXT_EXT:
-            report.append({"file": name, "ok": False, "message": "txt, csv, tsv, xlsx, jsonl, pdf, docx, md 파일만 넣을 수 있어요"})
+            report.append({"file": name, "ok": False, "message": "txt, csv, tsv, xlsx, jsonl, pdf, docx, md 파일만 넣을 수 있습니다"})
             continue
         raw = await up.read()
         info = llm_data.inspect(name, raw)
         if info.get("error") or not info["count"]:
             report.append({"file": name, "ok": False, "need_tool": info.get("need_tool"),
-                           "message": info.get("error") or "읽을 대화가 없어요"})
+                           "message": info.get("error") or "읽을 대화가 없습니다"})
             continue
         dst = d / "raw" / name
         i = 1
@@ -520,7 +520,7 @@ def llm_patch(did: str, body: LlmDataPatch):
         if body.me and f["name"] in body.me:
             who = body.me[f["name"]]
             if who and who not in [n for n, _ in f.get("speakers") or []]:
-                err(400, "대화에 없는 사람이에요")
+                err(400, "대화에 없는 사람입니다")
             f["me"] = who or None
     write_json(d / "dataset.json", meta)
     return llm_rebuild(d)
@@ -531,7 +531,7 @@ def llm_remove_file(did: str, name: str):
     d = llm_dir(did)
     meta = read_json(d / "dataset.json")
     if _qa_job(did, live_only=True):
-        err(409, "문서로 문답을 만드는 중이에요. 멈춘 뒤에 빼 주세요.")
+        err(409, "문서로 문답을 만드는 중입니다. 멈춘 뒤에 빼 주세요.")
     meta["files"] = [f for f in meta["files"] if f["name"] != name]
     (d / "raw" / safe_name(name)).unlink(missing_ok=True)
     for x in (f"{safe_name(name)}.json", f"{safe_name(name)}.qa.json"):
@@ -544,7 +544,7 @@ def llm_remove_file(did: str, name: str):
 def llm_delete(did: str):
     d = llm_dir(did)
     if _qa_job(did, live_only=True):
-        err(409, "문서로 문답을 만드는 중이에요. 멈춘 뒤에 지워 주세요.")
+        err(409, "문서로 문답을 만드는 중입니다. 멈춘 뒤에 지워 주세요.")
     shutil.rmtree(d, ignore_errors=True)
     return {"ok": True}
 
@@ -564,7 +564,7 @@ def llm_patch_sample(did: str, sid: str, body: SamplePatch):
     items = read_json(d / "samples.json", []) or []
     hit = next((x for x in items if x["id"] == sid), None)
     if not hit:
-        err(404, "그런 대화가 없어요")
+        err(404, "그런 대화가 없습니다")
     hit["include"] = body.include
     write_json(d / "samples.json", items)
     meta = read_json(d / "dataset.json")
@@ -591,7 +591,7 @@ def llm_make_qa(did: str, req: QaReq):
         return j
     docs = [f for f in meta["files"] if f.get("kind") == "doc"]
     if not docs:
-        err(400, "문서가 없어요. PDF, 워드(docx), 텍스트 문서를 먼저 넣어 주세요.")
+        err(400, "문서가 없습니다. PDF, 워드(docx), 텍스트 문서를 먼저 넣어 주세요.")
     eng = ENGINES.get(req.engine)
     if not eng or eng.kind != "llm":
         err(400, "대화(LLM) 모델을 골라 주세요.")
@@ -602,7 +602,7 @@ def llm_make_qa(did: str, req: QaReq):
         for f in docs:
             (d / "docs" / f"{f['name']}.qa.json").unlink(missing_ok=True)
     elif all(f.get("qa_done", 0) >= f["count"] for f in docs):
-        err(400, "모든 조각의 문답을 이미 만들었어요. 다시 만들려면 ‘처음부터 다시 만들기’를 눌러 주세요.")
+        err(400, "모든 조각의 문답을 이미 만들었습니다. 다시 만들려면 ‘처음부터 다시 만들기’를 눌러 주세요.")
     left = sum(f["count"] - (0 if req.redo else f.get("qa_done", 0)) for f in docs)
 
     def done(job):
@@ -620,7 +620,7 @@ def llm_pdf_tool():
     import importlib.util
     importlib.invalidate_caches()
     if importlib.util.find_spec("pypdf"):
-        err(400, "이미 설치돼 있어요.")
+        err(400, "이미 설치돼 있습니다.")
     running = next((j for j in manager.list() if j["kind"] == "install" and j["meta"].get("tool") == "pypdf"
                     and j["status"] in ("queued", "running")), None)
     if running:
@@ -643,7 +643,7 @@ def gather_samples(ids):
 def model_dir(mid):
     d = config.MODELS / safe_name(mid)
     if not (d / "model.json").exists():
-        err(404, "모델을 찾을 수 없어요")
+        err(404, "모델을 찾을 수 없습니다")
     return d
 
 
@@ -681,12 +681,12 @@ def dependents(mid, only=None):
 
 def busy(m):
     if m.get("status") == "training":
-        return "학습 중인 모델이에요. 학습이 끝나거나 중단한 뒤에 해 주세요."
+        return "학습 중인 모델입니다. 학습이 끝나거나 중단한 뒤에 해 주세요."
     j = m.get("eval_job") and manager.get(m["eval_job"])
     if j and j.get("status") in ("queued", "running", "paused"):
-        return "중간 결과를 점검하는 중이에요. 끝난 뒤에 해 주세요."
+        return "중간 결과를 점검하는 중입니다. 끝난 뒤에 해 주세요."
     if _gguf_job(m):
-        return "GGUF 파일을 만드는 중이에요. 끝나거나 멈춘 뒤에 해 주세요."
+        return "GGUF 파일을 만드는 중입니다. 끝나거나 멈춘 뒤에 해 주세요."
     return None
 
 
@@ -709,7 +709,7 @@ def delete_model(mid: str):
         err(409, why)
     deps = dependents(mid)
     if deps:
-        err(409, "이 모델에서 이어서 만든 모델이 있어서 지울 수 없어요: " + ", ".join(x["name"] for x, _ in deps)
+        err(409, "이 모델에서 이어서 만든 모델이 있어서 지울 수 없습니다: " + ", ".join(x["name"] for x, _ in deps)
             + ". 그 모델을 먼저 지워 주세요.")
     freed = dir_mb(d) + dir_mb(config.OUTPUTS / mid)
     if uses_for_prep(mid):
@@ -730,7 +730,7 @@ def tidy_model(mid: str):
         err(409, why)
     cks = m.get("checkpoints") or []
     if not cks:
-        err(400, "정리할 중간 결과가 없어요")
+        err(400, "정리할 중간 결과가 없습니다")
     keep = {m.get("preferred") or cks[-1]["name"], ((m.get("evaluation") or {}).get("advice") or {}).get("best")}
     kept = [c for c in cks if c["name"] in keep]
     before = dir_mb(d)
@@ -774,11 +774,11 @@ def patch_model(mid: str, body: ModelPatch):
         m["name"] = body.name
     if body.arch:
         if body.arch not in ENGINES:
-            err(400, "알 수 없는 모델 종류예요")
+            err(400, "알 수 없는 모델 종류입니다")
         m["arch"] = m["engine"] = body.arch
     if body.preferred is not None:
         if body.preferred and body.preferred not in [c["name"] for c in m.get("checkpoints", [])]:
-            err(400, "그런 중간 결과가 없어요")
+            err(400, "그런 중간 결과가 없습니다")
         m["preferred"] = body.preferred or None
     write_json(d / "model.json", m)
     return m
@@ -794,7 +794,7 @@ async def import_weights(files: List[UploadFile] = File(...)):
         name = safe_name(up.filename, "weights.bin")
         ext = Path(name).suffix.lower()
         if ext not in config.WEIGHT_EXT | config.CONFIG_EXT:
-            report.append({"ok": False, "file": name, "message": "가중치나 설정 파일이 아니에요"})
+            report.append({"ok": False, "file": name, "message": "가중치나 설정 파일이 아닙니다"})
             continue
         dst = d / name
         with open(dst, "wb") as f:
@@ -896,9 +896,9 @@ def build_report(job, model, d):
 def train(req: TrainReq):
     eng = ENGINES.get(req.engine)
     if not eng:
-        err(400, "알 수 없는 모델이에요")
+        err(400, "알 수 없는 모델입니다")
     if eng.kind == "stt" and (req.mode != "train" or req.base_model_id):
-        err(400, "받아쓰기 모델은 새로 학습만 할 수 있어요.")
+        err(400, "받아쓰기 모델은 새로 학습만 할 수 있습니다.")
     if eng.kind == "llm":
         return train_llm(eng, req)
     info = eng.info(config.load_settings())
@@ -929,11 +929,11 @@ def train(req: TrainReq):
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < need:   # fail now, not after half an hour when a checkpoint cannot be written
         shutil.rmtree(d)
-        err(400, f"저장 공간이 부족해요. 학습에는 {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요. "
+        err(400, f"저장 공간이 부족합니다. 학습에는 {need}GB 정도가 필요한데 {free:.1f}GB만 남았습니다. "
                  "내 모델에서 안 쓰는 모델을 지우거나 ‘정리’로 중간 결과를 지워 주세요.")
     if not clips:
         shutil.rmtree(d)
-        err(400, "학습에 쓸 문장이 없어요. 데이터를 정리했는지 확인해 주세요.")
+        err(400, "학습에 쓸 문장이 없습니다. 데이터를 정리했는지 확인해 주세요.")
     write_json(d / "train_clips.json", clips)
     m["options"] = eng.clean_options({"epochs": req.epochs, **(req.options or {})})
     job = submit_training(eng, d, m, base)
@@ -942,19 +942,19 @@ def train(req: TrainReq):
 
 def train_llm(eng, req):
     if req.mode != "train" or req.base_model_id:
-        err(400, "대화 모델은 새로 학습만 할 수 있어요.")
+        err(400, "대화 모델은 새로 학습만 할 수 있습니다.")
     info = eng.info(config.load_settings())
     if not info["can_train"]:
         err(400, f"{eng.name}: {info['note']}")
     for did in req.dataset_ids:
         if _qa_job(did, live_only=True):
-            err(409, "문서로 문답을 만드는 중이에요. 다 만든 뒤에 학습해 주세요.")
+            err(409, "문서로 문답을 만드는 중입니다. 다 만든 뒤에 학습해 주세요.")
     samples = gather_samples(req.dataset_ids)
     if len(samples) < 10:
-        err(400, f"학습할 대화가 {len(samples)}개뿐이에요. 적어도 10개, 넉넉히는 100개 이상 있으면 좋아요.")
+        err(400, f"학습할 대화가 {len(samples)}개뿐입니다. 적어도 10개, 넉넉히는 100개 이상 있으면 좋습니다.")
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < eng.disk_gb:
-        err(400, f"저장 공간이 부족해요. 학습에는 {eng.disk_gb}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. 학습에는 {eng.disk_gb}GB 정도가 필요한데 {free:.1f}GB만 남았습니다.")
     mid = new_id("m-")
     d = config.MODELS / mid
     d.mkdir(parents=True)
@@ -1006,20 +1006,20 @@ def resume_training(mid: str):
     m = read_json(d / "model.json")
     eng = ENGINES.get(m.get("engine"))
     if m.get("status") not in ("interrupted", "failed", "canceled") or m.get("source") != "train":
-        err(400, "멈춘 학습만 이어서 할 수 있어요.")
+        err(400, "멈춘 학습만 이어서 할 수 있습니다.")
     if not eng or not getattr(eng, "can_resume", False) or not (d / "train_clips.json").exists():
-        err(400, "이 모델은 이어서 학습할 수 없어요. ‘다시 학습’으로 처음부터 해 주세요.")
+        err(400, "이 모델은 이어서 학습할 수 없습니다. ‘다시 학습’으로 처음부터 해 주세요.")
     if not eng.info(config.load_settings())["can_train"]:
         err(400, f"{eng.name}: {eng.info(config.load_settings())['note']}")
     base = None
     if m.get("base_model"):
         base = read_json(config.MODELS / safe_name(m["base_model"]) / "model.json")
         if not base:
-            err(400, "이어서 학습을 시작했던 원래 모델이 지워져서 이어서 할 수 없어요. ‘다시 학습’으로 처음부터 해 주세요.")
+            err(400, "이어서 학습을 시작했던 원래 모델이 지워져서 이어서 할 수 없습니다. ‘다시 학습’으로 처음부터 해 주세요.")
     need = getattr(eng, "disk_gb", 0)
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < need:
-        err(400, f"저장 공간이 부족해요. {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. {need}GB 정도가 필요한데 {free:.1f}GB만 남았습니다.")
     m["resumed"] = (m.get("resumed") or 0) + 1
     m.pop("report", None)
     job = submit_training(eng, d, m, base)
@@ -1041,7 +1041,7 @@ def speak(mid: str, req: SpeakReq):
     if not eng:
         err(400, "이 모델의 종류를 먼저 골라 주세요")
     if eng.kind != "tts":
-        err(400, "이 모델은 말하지 않아요. 받아쓰기(STT)나 대화(LLM)로 써 보세요.")
+        err(400, "이 모델은 말하지 않습니다. 받아쓰기(STT)나 대화(LLM)로 써 보세요.")
     text = req.text.strip()[:500]
     if not text:
         err(400, "읽을 문장을 입력해 주세요")
@@ -1066,7 +1066,7 @@ def speak(mid: str, req: SpeakReq):
     try:
         eng.synth(m, text, opts, out)
     except Exception as e:
-        err(500, f"음성을 만들지 못했어요: {e}")
+        err(500, f"음성을 만들지 못했습니다: {e}")
     res = {"url": f"/api/outputs/{mid}/{out.name}", "file": out.name, "sec": round(audio.duration(out), 2),
            "checkpoint": want}
     if req.eval_name:
@@ -1078,7 +1078,7 @@ def speak(mid: str, req: SpeakReq):
 def eval_file(mid: str, name: str):
     p = model_dir(mid) / "eval" / safe_name(name)
     if not p.exists():
-        err(404, "파일이 없어요")
+        err(404, "파일이 없습니다")
     return FileResponse(p, media_type="audio/wav")
 
 
@@ -1106,7 +1106,7 @@ def start_evaluation(mid):
             write_json(d / "evaluation.json", ev)
             mm["evaluation"] = ev
         else:
-            mm["evaluation"] = {"error": job.error or "점검하지 못했어요"}
+            mm["evaluation"] = {"error": job.error or "점검하지 못했습니다"}
         write_json(d / "model.json", mm)
 
     job = manager.submit("eval", f"점검: {m['name']}", ["-m", "server.workers.evaluate", mid],
@@ -1120,10 +1120,10 @@ def start_evaluation(mid):
 def evaluate(mid: str):
     m = read_json(model_dir(mid) / "model.json")
     if m.get("status") != "ready" or not m.get("checkpoints"):
-        err(400, "학습을 끝낸 모델만 점검할 수 있어요")
+        err(400, "학습을 끝낸 모델만 점검할 수 있습니다")
     job = start_evaluation(mid)
     if not job:
-        err(500, "점검을 시작하지 못했어요")
+        err(500, "점검을 시작하지 못했습니다")
     return job.public()
 
 
@@ -1131,7 +1131,7 @@ def evaluate(mid: str):
 def output_file(mid: str, name: str):
     p = config.OUTPUTS / safe_name(mid) / safe_name(name)
     if not inside(config.OUTPUTS, p) or not p.exists():
-        err(404, "파일이 없어요")
+        err(404, "파일이 없습니다")
     return FileResponse(p, media_type="audio/wav")
 
 
@@ -1139,7 +1139,7 @@ class ExportReq(BaseModel):
     checkpoint: Optional[str] = None   # None = the one in use (preferred or last)
 
 
-GSV_HOWTO = """이 폴더는 학습 스튜디오에서 내보낸 GPT-SoVITS ({version}) 목소리예요.
+GSV_HOWTO = """이 폴더는 학습 스튜디오에서 내보낸 GPT-SoVITS ({version}) 목소리입니다.
 
 [GPT-SoVITS 웹 UI에서 쓰기]
 1. {sovits_line}
@@ -1162,9 +1162,9 @@ def export_model(mid: str, req: ExportReq):
     d = model_dir(mid)
     m = read_json(d / "model.json")
     if m["engine"] == "demo":
-        err(400, "데모 엔진 모델은 실제 목소리 파일이 없어서 내보낼 수 없어요")
+        err(400, "데모 엔진 모델은 실제 목소리 파일이 없어서 내보낼 수 없습니다")
     if m["engine"] != "gpt_sovits":
-        err(400, "이 종류의 모델은 아직 내보내기를 지원하지 않아요")
+        err(400, "이 종류의 모델은 아직 내보내기를 지원하지 않습니다")
     eng = ENGINES["gpt_sovits"]
     st = config.load_settings()
     root = eng._root(st)
@@ -1226,15 +1226,15 @@ def jobs(active: bool = False):
 
 @app.get("/api/jobs/{job_id}")
 def job(job_id: str):
-    return manager.get(safe_name(job_id)) or err(404, "작업을 찾을 수 없어요")
+    return manager.get(safe_name(job_id)) or err(404, "작업을 찾을 수 없습니다")
 
 
 @app.post("/api/jobs/{job_id}/{action}")
 def job_action(job_id: str, action: str):
     fn = {"pause": manager.pause, "resume": manager.resume, "cancel": manager.cancel}.get(action)
     if not fn:
-        err(400, "알 수 없는 동작이에요")
-    return fn(job_id) or err(404, "작업을 찾을 수 없어요")
+        err(400, "알 수 없는 동작입니다")
+    return fn(job_id) or err(404, "작업을 찾을 수 없습니다")
 
 
 # ------------------------------------------------------------------ local API for other programs
@@ -1246,13 +1246,13 @@ def api_model(key):
     if not m:
         same = [x for x in ms if x["name"] == key]
         if len(same) > 1:
-            err(409, f"‘{key}’라는 이름의 모델이 {len(same)}개예요. id로 불러 주세요: "
+            err(409, f"‘{key}’라는 이름의 모델이 {len(same)}개입니다. id로 불러 주세요: "
                      + ", ".join(x["id"] for x in same))
         m = same[0] if same else None
     if not m:
-        err(404, f"‘{key}’ 모델을 찾지 못했어요. GET /v1/models 로 이름과 id를 확인해 주세요.")
+        err(404, f"‘{key}’ 모델을 찾지 못했습니다. GET /v1/models 로 이름과 id를 확인해 주세요.")
     if m.get("status") != "ready":
-        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없어요 (지금 상태: {m.get('status')}).")
+        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없습니다 (지금 상태: {m.get('status')}).")
     return m
 
 
@@ -1336,12 +1336,12 @@ def remove_llm_base(eid: str):
     """Take an added model off the list. Downloaded files go too; a folder on the PC is left as it is."""
     e = llm_bases.find(eid)
     if not e:
-        err(404, "직접 추가한 모델이 아니에요.")
+        err(404, "직접 추가한 모델이 아닙니다.")
     used = [m["name"] for m in all_models() if m.get("engine") == eid]
     if used:
-        err(409, f"이 모델로 만든 결과가 있어요 ({', '.join(used[:3])}{' 외' if len(used) > 3 else ''}). 내 모델에서 먼저 지워 주세요.")
+        err(409, f"이 모델로 만든 결과가 있습니다 ({', '.join(used[:3])}{' 외' if len(used) > 3 else ''}). 내 모델에서 먼저 지워 주세요.")
     if any(j["meta"].get("engine") == eid and j["status"] in ("queued", "running", "paused") for j in manager.list()):
-        err(409, "이 모델로 하는 작업이 아직 진행 중이에요. 끝나거나 멈춘 뒤에 빼 주세요.")
+        err(409, "이 모델로 하는 작업이 아직 진행 중입니다. 끝나거나 멈춘 뒤에 빼 주세요.")
     freed = engine_files.remove(eid) if e["source"] == "hub" else 0
     llm_bases.remove(eid)
     load_custom_llms()
@@ -1353,7 +1353,7 @@ def _llm(mid):
     m = read_json(model_dir(mid) / "model.json")
     eng = ENGINES.get(m.get("engine"))
     if not eng or eng.kind != "llm":
-        err(400, "대화(LLM) 모델이 아니에요.")
+        err(400, "대화(LLM) 모델이 아닙니다.")
     return m, eng
 
 
@@ -1372,7 +1372,7 @@ def _clean_messages(msgs):
     while out and out[0]["role"] != "user":
         out.pop(0)
     if not out or out[-1]["role"] != "user":
-        err(400, "마지막 메시지는 사용자의 말이어야 해요.")
+        err(400, "마지막 메시지는 사용자의 말이어야 합니다.")
     return out
 
 
@@ -1423,14 +1423,14 @@ def export_gguf(mid: str):
         err(409, why)
     adapter = eng._ckpt(m, {})
     if not adapter:
-        err(400, "학습한 결과가 없어요.")
+        err(400, "학습한 결과가 없습니다.")
     st = eng.status(None)
     if not st["ready"]:
         err(400, st["note"])
     base_gb = eng.base_gb()
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < base_gb * 1.6 + 1:   # the merged copy for a moment, then the 8-bit file (about half)
-        err(400, f"저장 공간이 부족해요. {base_gb * 1.6:.0f}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. {base_gb * 1.6:.0f}GB 정도가 필요한데 {free:.1f}GB만 남았습니다.")
     out = d / "gguf"
     want = m.get("preferred") or (m.get("checkpoints") or [{}])[-1].get("name")
 
@@ -1457,7 +1457,7 @@ def reveal_gguf(mid: str):
     m, _ = _llm(mid)
     g = (m.get("gguf") or {}).get("gguf")
     if not g or not Path(g).exists():
-        err(404, "아직 GGUF 파일을 만들지 않았어요.")
+        err(404, "아직 GGUF 파일을 만들지 않았습니다.")
     if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
         subprocess.Popen(["explorer", "/select,", g])
     return {"path": g}
@@ -1481,16 +1481,16 @@ def to_ollama(mid: str):
     name = f"studio-{mid.lower()}"
     cmd = f'ollama create {name} -f "{g["modelfile"]}"'
     if not exe:
-        err(400, "Ollama가 설치돼 있지 않아요. ollama.com에서 설치한 뒤 다시 눌러 주세요. "
+        err(400, "Ollama가 설치돼 있지 않습니다. ollama.com에서 설치한 뒤 다시 눌러 주세요. "
                  f"직접 하려면 터미널에서: {cmd}")
     try:
         r = subprocess.run([exe, "create", name, "-f", g["modelfile"]], cwd=str(Path(g["modelfile"]).parent),
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
-        err(500, "Ollama에 등록하는 데 너무 오래 걸려요. Ollama가 켜져 있는지 확인해 주세요.")
+        err(500, "Ollama에 등록하는 데 너무 오래 걸립니다. Ollama가 켜져 있는지 확인해 주세요.")
     if r.returncode != 0:
-        err(500, "Ollama에 등록하지 못했어요: " + (r.stderr or r.stdout).strip()[-300:])
+        err(500, "Ollama에 등록하지 못했습니다: " + (r.stderr or r.stdout).strip()[-300:])
     d = model_dir(mid)
     mm = read_json(d / "model.json")
     mm["ollama"] = name
@@ -1538,7 +1538,7 @@ def v1_chat(req: V1Chat):
     try:
         last = next(ev for ev in eng.chat(m, msgs, opts) if ev.get("done"))
     except Exception as e:
-        err(500, f"답변하지 못했어요: {e}")
+        err(500, f"답변하지 못했습니다: {e}")
     return {"id": cid, "object": "chat.completion", "created": made, "model": m["id"],
             "choices": [{"index": 0, "message": {"role": "assistant", "content": last["text"]}, "finish_reason": "stop"}],
             "usage": {"completion_tokens": last.get("tokens") or 0}}
@@ -1552,7 +1552,7 @@ def _mf_job(eid):
 
 def _mf_id(eid):
     if eid not in engine_files.CATALOG:
-        err(404, "받을 수 있는 모델 파일이 아니에요")
+        err(404, "받을 수 있는 모델 파일이 아닙니다")
     return eid
 
 
@@ -1572,7 +1572,7 @@ def download_model_files(eid: str):
     left = spec["gb"] - engine_files.disk_mb(eid) / 1024
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if left > free - 1:
-        err(400, f"저장 공간이 부족해요. {left:.1f}GB 정도가 더 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. {left:.1f}GB 정도가 더 필요한데 {free:.1f}GB만 남았습니다.")
     return manager.submit("download", f"모델 파일 받기: {spec['name']}", ["-m", "server.workers.hf_download", eid],
                           meta={"engine": eid}).public()
 
@@ -1581,7 +1581,7 @@ def download_model_files(eid: str):
 def delete_model_files(eid: str):
     eid = _mf_id(eid)
     if _mf_job(eid):
-        err(409, "내려받는 중이에요. 먼저 멈춘 뒤에 지워 주세요.")
+        err(409, "내려받는 중입니다. 먼저 멈춘 뒤에 지워 주세요.")
     return {"ok": True, "freed_mb": engine_files.remove(eid)}
 
 
@@ -1589,7 +1589,7 @@ def delete_model_files(eid: str):
 def reveal_model_files(eid: str):
     d = engine_files.folder(_mf_id(eid))
     if not d.exists():
-        err(404, "아직 받은 파일이 없어요")
+        err(404, "아직 받은 파일이 없습니다")
     if hasattr(os, "startfile") and not os.environ.get("STUDIO_NO_REVEAL"):
         os.startfile(str(d))
     return {"path": str(d)}
@@ -1610,7 +1610,7 @@ def stt_install():
     """Install what Whisper fine-tuning needs into the studio's own Python (a few hundred MB, once)."""
     miss = missing_packages()
     if not miss:
-        err(400, "이미 설치돼 있어요.")
+        err(400, "이미 설치돼 있습니다.")
     running = [j for j in manager.list() if j["kind"] == "install" and not j["meta"].get("engine") and not j["meta"].get("tool")
                and j["status"] in ("queued", "running")]
     if running:
@@ -1628,7 +1628,7 @@ def prepare_engine(eid: str):
     (or the GPT-SoVITS package, or Whisper's training tools). Each part is its own resumable job."""
     eng = ENGINES.get(eid)
     if not eng or getattr(eng, "planned", False):
-        err(404, "준비할 수 있는 모델이 아니에요")
+        err(404, "준비할 수 있는 모델이 아닙니다")
     if eid == "gpt_sovits":
         running = next((j for j in manager.list() if j["kind"] == "setup" and j["status"] in ("queued", "running", "paused")), None)
         return {"jobs": [running or setup_download(DownloadGsv())]}
@@ -1641,14 +1641,14 @@ def prepare_engine(eid: str):
         need += envs.SPECS[eng.env]["gb"]
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if need and free < need + 1:
-        err(400, f"저장 공간이 부족해요. {need:.1f}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. {need:.1f}GB 정도가 필요한데 {free:.1f}GB만 남았습니다.")
     jobs = []
     if eng.files and engine_files.state(eng.files)[0] != "ready":
         jobs.append(download_model_files(eng.files))
     if eng.env and envs.state(eng.env) != "ready":
         jobs.append(_env_job(eng.env) or install_env(eng.env))
     if not jobs:
-        err(400, "이미 준비돼 있어요.")
+        err(400, "이미 준비돼 있습니다.")
     return {"jobs": jobs}
 
 
@@ -1667,16 +1667,16 @@ def list_envs():
 def install_env(eid: str):
     """Make (or finish making) one model's Python environment. Downloads its pinned packages."""
     if eid not in envs.SPECS:
-        err(404, "설치할 수 있는 실행 도구가 아니에요")
+        err(404, "설치할 수 있는 실행 도구가 아닙니다")
     running = _env_job(eid)
     if running:
         return running
     if envs.state(eid) == "ready":
-        err(400, "이미 설치돼 있어요.")
+        err(400, "이미 설치돼 있습니다.")
     need = envs.SPECS[eid]["gb"]
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     if free < need + 1:
-        err(400, f"저장 공간이 부족해요. {need}GB 정도가 필요한데 {free:.1f}GB만 남았어요.")
+        err(400, f"저장 공간이 부족합니다. {need}GB 정도가 필요한데 {free:.1f}GB만 남았습니다.")
     return manager.submit("install", f"실행 도구 설치: {envs.SPECS[eid]['name']}", ["-m", "server.workers.env_install", eid],
                           meta={"engine": eid}).public()
 
@@ -1684,9 +1684,9 @@ def install_env(eid: str):
 @app.delete("/api/envs/{eid}")
 def remove_env(eid: str):
     if eid not in envs.SPECS:
-        err(404, "설치할 수 있는 실행 도구가 아니에요")
+        err(404, "설치할 수 있는 실행 도구가 아닙니다")
     if _env_job(eid):
-        err(409, "설치하는 중이에요. 먼저 멈춘 뒤에 지워 주세요.")
+        err(409, "설치하는 중입니다. 먼저 멈춘 뒤에 지워 주세요.")
     for e in ENGINES.values():
         if e.env == eid:
             e.before_train()   # its speaking process holds files in the folder
@@ -1702,10 +1702,10 @@ def _stt_model(mid):
         return None, None
     m = read_json(model_dir(mid) / "model.json")
     if m.get("kind") != "stt":
-        err(400, "받아쓰기(STT) 모델이 아니에요.")
+        err(400, "받아쓰기(STT) 모델이 아닙니다.")
     path = stt.model_path(m)
     if not path:
-        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없어요 (지금 상태: {m.get('status')}).")
+        err(409, f"‘{m['name']}’ 모델은 아직 쓸 수 없습니다 (지금 상태: {m.get('status')}).")
     return m, path
 
 
@@ -1723,7 +1723,7 @@ async def _upload_tmp(file):
             if size > 300 * 1024 ** 2:
                 f.close()
                 dst.unlink(missing_ok=True)
-                err(413, "파일이 너무 커요 (300MB까지).")
+                err(413, "파일이 너무 큽니다 (300MB까지).")
             f.write(chunk)
     return dst
 
@@ -1734,7 +1734,7 @@ def _run_stt(src, path, hotwords=None, language=None):
     except HTTPException:
         raise
     except Exception as e:
-        err(500, f"받아쓰지 못했어요: {e}")
+        err(500, f"받아쓰지 못했습니다: {e}")
     finally:
         Path(src).unlink(missing_ok=True)
 

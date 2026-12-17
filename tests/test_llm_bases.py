@@ -187,8 +187,8 @@ def test_an_added_folder_is_what_the_workers_read(tmp_path, monkeypatch):
     e = engines.custom_llm(c)
     assert e._env() == {"LLM_FILES": str(tmp_path / "m")} and e.base_gb() == 1.0
     st = e.status(None)
-    assert not st["ready"] and "찾지 못했어요" in st["note"]             # the folder was moved away
+    assert not st["ready"] and "찾지 못했습니다" in st["note"]             # the folder was moved away
     model_folder(tmp_path / "m")
-    assert "찾지 못했어요" not in e.status(None)["note"]
+    assert "찾지 못했습니다" not in e.status(None)["note"]
     job = e.train_job(tmp_path / "out", tmp_path / "clips.json", {"options": {}, "system": "s"})
     assert job["env"]["LLM_FILES"] == str(tmp_path / "m")

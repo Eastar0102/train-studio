@@ -9,7 +9,7 @@ const fmtLen = (sec) => {
   const m = Math.round(sec / 60);
   return m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ' ' + (m % 60) + '분' : ''}` : `${m}분`;
 };
-const fmtEta = (s) => (s == null ? '남은 시간 계산 중' : s < 60 ? '1분 안에 끝나요' : `남은 시간 약 ${Math.ceil(s / 60)}분`);
+const fmtEta = (s) => (s == null ? '남은 시간 계산 중' : s < 60 ? '1분 안에 끝납니다' : `남은 시간 약 ${Math.ceil(s / 60)}분`);
 async function api(path, opts = {}) {
   const isForm = opts.body instanceof FormData;
   const r = await fetch(path, {
@@ -68,7 +68,7 @@ const S = {
   clips: {}, filter: 'all', clipLimit: 120,
   mode: null, epochs: 8, adv: false, trainName: '', showLog: false,
   trainJob: null, prepJobs: {},
-  active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장이에요.', speed: 1.0, result: null, generating: false,
+  active: null, text: '안녕하세요. 제 목소리로 만든 첫 번째 문장입니다.', speed: 1.0, result: null, generating: false,
   playing: null, cache: {}, showReport: false, hover: null,
   cont: null, evalJobs: {}, confirm: null,   // cont: model id we continue training from
   clean: { vocals: false, dereverb: false },   // recording cleanup before preparing (needs GPT-SoVITS)

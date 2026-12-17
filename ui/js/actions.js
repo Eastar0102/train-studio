@@ -36,7 +36,7 @@ const A = {
       Object.assign(S, { settings: r.settings, engines: r.engines, setupFound: null, setupPath: '' });
       S.setup = await api('/api/setup');
       if (!S.trainJob && engineById('gpt_sovits').ready) S.model = 'gpt_sovits';
-      toast('GPT-SoVITS를 연결했어요.'); render();
+      toast('GPT-SoVITS를 연결했습니다.'); render();
     } catch (e) { fail(e); }
   },
   askDownload: (v) => { S.setupAsk = v !== 'no'; render(); },
@@ -47,7 +47,7 @@ const A = {
     } catch (e) { S.setupAsk = false; render(); fail(e); }
   },
   cancelSetup: async () => {
-    try { await api(`/api/jobs/${S.setup.job.id}/cancel`, { method: 'POST' }); S.setup = await api('/api/setup'); render(); toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어서 받아요.'); } catch (e) { fail(e); }
+    try { await api(`/api/jobs/${S.setup.job.id}/cancel`, { method: 'POST' }); S.setup = await api('/api/setup'); render(); toast('멈췄습니다. 받은 부분은 남겨 둬서 다음에 이어서 받습니다.'); } catch (e) { fail(e); }
   },
   cont: (arg) => {
     const [mid, n] = arg.split('|');
@@ -64,7 +64,7 @@ const A = {
     try {
       await api(`/api/models/${mid}`, { method: 'PATCH', body: { preferred: name } });
       await refreshModels(); S.cache = {};
-      toast(name ? `이제 ‘${name}’ 결과로 말해요.` : '이제 마지막 결과로 말해요.');
+      toast(name ? `이제 ‘${name}’ 결과로 말합니다.` : '이제 마지막 결과로 말합니다.');
       render();
     } catch (e) { fail(e); }
   },
@@ -75,8 +75,8 @@ const A = {
   toggleDs: (id) => { const p = pickedSet(); p.has(id) ? p.delete(id) : p.add(id); if (isStt()) ensureClips(); render(); },
   copySnippet: async (k) => {
     const text = (S.apiSnippets || {})[k] || '';
-    try { await navigator.clipboard.writeText(text); toast('복사했어요.'); }
-    catch (e) { toast('복사하지 못했어요. 글자를 직접 선택해서 복사해 주세요.'); }
+    try { await navigator.clipboard.writeText(text); toast('복사했습니다.'); }
+    catch (e) { toast('복사하지 못했습니다. 글자를 직접 선택해서 복사해 주세요.'); }
   },
   toggleClean: (k) => { S.clean[k] = !S.clean[k]; render(); },
   askReprep: (id) => { S.confirm = { id, what: 'reprep' }; S.clean.vocals = true; render(); },
@@ -122,7 +122,7 @@ const A = {
   toggleReport: () => { S.showReport = !S.showReport; render(); },
   toggleEvalTable: () => { S.showEvalTable = !S.showEvalTable; render(); },
   report: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; S.showReport = true; render(); },
-  playCk: (name) => speakAndPlay(name, '안녕하세요. 학습 중간에 저장된 목소리예요.', 'ck:' + name),
+  playCk: (name) => speakAndPlay(name, '안녕하세요. 학습 중간에 저장된 목소리입니다.', 'ck:' + name),
   sttReport: (mid) => { A.sttTry(mid); S.stt.showReport = true; render(); },
   toTry: (mid) => { S.active = mid; S.result = null; S.view = 'tts'; S.step = 4; render(); },
   speed: (v) => { S.speed = Number(v); render(); },
@@ -163,7 +163,7 @@ const A = {
       const r = await api(`/api/datasets/${id}`, { method: 'DELETE' });
       S.picked.delete(id); S.stt.picked.delete(id); delete S.clips[id];
       S.confirm = null; await Promise.all([refreshDatasets(), refreshModels()]);
-      toast((r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.') + (r.models_kept ? ` 이 데이터로 만든 모델 ${r.models_kept}개는 그대로 쓸 수 있어요.` : ''));
+      toast((r.freed_mb >= 1 ? `지웠습니다. ${fmtMB(r.freed_mb)}를 비웠습니다.` : '지웠습니다.') + (r.models_kept ? ` 이 데이터로 만든 모델 ${r.models_kept}개는 그대로 쓸 수 있습니다.` : ''));
       render();
     } catch (e) { S.confirm = null; render(); fail(e); }
   },
@@ -171,20 +171,20 @@ const A = {
     try {
       const r = await api(`/api/models/${mid}`, { method: 'DELETE' });
       if (S.active === mid) S.active = null;
-      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render();
+      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `지웠습니다. ${fmtMB(r.freed_mb)}를 비웠습니다.` : '지웠습니다.'); render();
     } catch (e) { S.confirm = null; render(); fail(e); }
   },
   doTidy: async (mid) => {
     try {
       const r = await api(`/api/models/${mid}/tidy`, { method: 'POST' });
-      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `정리했어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '정리했어요.'); render();
+      S.confirm = null; await refreshModels(); toast(r.freed_mb >= 1 ? `정리했습니다. ${fmtMB(r.freed_mb)}를 비웠습니다.` : '정리했습니다.'); render();
     } catch (e) { S.confirm = null; render(); fail(e); }
   },
   exportModel: async (mid) => {
-    toast('내보낼 파일을 묶는 중이에요…');
+    toast('내보낼 파일을 묶는 중입니다…');
     try {
       const r = await api(`/api/models/${mid}/export`, { body: {} });
-      toast(`내보냈어요 (${fmtMB(r.size_mb)}). 폴더를 열었어요: ${r.path}`);
+      toast(`내보냈습니다 (${fmtMB(r.size_mb)}). 폴더를 열었습니다: ${r.path}`);
     } catch (e) { fail(e); }
   },
   retry: (mid) => {
@@ -219,10 +219,10 @@ const A = {
       if (kindOf(r.model) === 'stt') { Object.assign(S.stt, { job: r.job, step: 3 }); S.view = 'stt'; }
       else if (kindOf(r.model) === 'llm') { Object.assign(S.llm, { job: r.job, step: 3, model: r.model.engine }); S.view = 'llm'; }
       else Object.assign(S, { view: 'tts', step: 3, model: r.model.engine, trainJob: r.job });
-      toast('마지막으로 저장한 지점부터 이어서 학습해요.'); render();
+      toast('마지막으로 저장한 지점부터 이어서 학습합니다.'); render();
     } catch (e) { fail(e); }
   },
-  reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
+  reveal: async () => { try { const r = await api(`/api/models/${S.active}/reveal`, { method: 'POST' }); toast('폴더를 열었습니다: ' + r.path); } catch (e) { fail(e); } },
   scrollTo: (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
   // 모델 받기: one button per model
   prepAsk: (eid) => { S.confirm = { id: eid, what: 'prep' }; render(); },
@@ -242,7 +242,7 @@ const A = {
       for (const x of pr.parts) if (live(x.job)) await api(`/api/jobs/${x.job.id}/cancel`, { method: 'POST' });
       if (eid === 'gpt_sovits') S.setup = await api('/api/setup');
       await Promise.all([refreshModelFiles(), refreshEnvs()]);
-      toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어서 해요.'); render();
+      toast('멈췄습니다. 받은 부분은 남겨 둬서 다음에 이어서 합니다.'); render();
     } catch (err) { fail(err); }
   },
   useEngine: (eid) => {
@@ -260,13 +260,13 @@ const A = {
     try { await api(`/api/envs/${id}/install`, { method: 'POST' }); S.confirm = null; await refreshEnvs(); render(); } catch (e) { S.confirm = null; render(); fail(e); }
   },
   envStop: async (jid) => {
-    try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshEnvs(); toast('멈췄어요. 다시 누르면 이어서 설치해요.'); render(); } catch (e) { fail(e); }
+    try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshEnvs(); toast('멈췄습니다. 다시 누르면 이어서 설치합니다.'); render(); } catch (e) { fail(e); }
   },
   envDelete: async (id) => {
     try {
       const r = await api(`/api/envs/${id}`, { method: 'DELETE' }); S.confirm = null;
       await refreshEnvs(); S.engines = await api('/api/engines');
-      toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render();
+      toast(r.freed_mb >= 1 ? `지웠습니다. ${fmtMB(r.freed_mb)}를 비웠습니다.` : '지웠습니다.'); render();
     } catch (e) { S.confirm = null; render(); fail(e); }
   },
   mfAsk: (eid) => { S.confirm = { id: eid, what: 'mfget' }; render(); },
@@ -276,13 +276,13 @@ const A = {
     try { await api(`/api/model-files/${eid}/download`, { method: 'POST' }); S.confirm = null; await refreshModelFiles(); render(); } catch (e) { S.confirm = null; render(); fail(e); }
   },
   mfStop: async (jid) => {
-    try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshModelFiles(); toast('멈췄어요. 받은 부분은 남겨 둬서 다음에 이어 받아요.'); render(); } catch (e) { fail(e); }
+    try { await api(`/api/jobs/${jid}/cancel`, { method: 'POST' }); await refreshModelFiles(); toast('멈췄습니다. 받은 부분은 남겨 둬서 다음에 이어 받습니다.'); render(); } catch (e) { fail(e); }
   },
   mfDelete: async (eid) => {
-    try { const r = await api(`/api/model-files/${eid}`, { method: 'DELETE' }); S.confirm = null; await refreshModelFiles(); S.engines = await api('/api/engines'); toast(r.freed_mb >= 1 ? `지웠어요. ${fmtMB(r.freed_mb)}를 비웠어요.` : '지웠어요.'); render(); }
+    try { const r = await api(`/api/model-files/${eid}`, { method: 'DELETE' }); S.confirm = null; await refreshModelFiles(); S.engines = await api('/api/engines'); toast(r.freed_mb >= 1 ? `지웠습니다. ${fmtMB(r.freed_mb)}를 비웠습니다.` : '지웠습니다.'); render(); }
     catch (e) { S.confirm = null; render(); fail(e); }
   },
-  mfReveal: async (eid) => { try { const r = await api(`/api/model-files/${eid}/reveal`, { method: 'POST' }); toast('폴더를 열었어요: ' + r.path); } catch (e) { fail(e); } },
+  mfReveal: async (eid) => { try { const r = await api(`/api/model-files/${eid}/reveal`, { method: 'POST' }); toast('폴더를 열었습니다: ' + r.path); } catch (e) { fail(e); } },
   saveSettings: async () => {
     const v = (id) => document.getElementById(id).value.trim();
     try {
@@ -291,7 +291,7 @@ const A = {
         engines: { gpt_sovits: { path: v('set-sovits'), python: v('set-sovits-py') } },
       } });
       S.engines = await api('/api/engines');
-      toast('저장했어요');
+      toast('저장했습니다');
       render();
     } catch (e) { fail(e); }
   },
@@ -331,7 +331,7 @@ async function startClone() {
     } });
     await refreshModels();
     A.toTry(r.model.id);
-    toast('준비됐어요. 문장을 입력해서 들어 보세요.');
+    toast('준비됐습니다. 문장을 입력해서 들어 보세요.');
   } catch (e) { fail(e); }
 }
 async function startTrain() {
@@ -356,7 +356,7 @@ async function uploadAudio(files) {
     const fd = new FormData();
     for (const f of files) fd.append('files', f);
     const r = await api(`/api/datasets/${ds.id}/files`, { body: fd });
-    if (r.skipped.length) toast(`소리 파일이 아니라서 뺐어요: ${r.skipped.join(', ')}`);
+    if (r.skipped.length) toast(`소리 파일이 아니라서 뺐습니다: ${r.skipped.join(', ')}`);
     await refreshDatasets();
     if (r.dataset.files.length) { pickedSet().add(ds.id); S.showUpload = false; }
   } catch (e) { fail(e); }
@@ -371,7 +371,7 @@ async function uploadWeights(files) {
     const r = await api('/api/weights/import', { body: fd });
     S.custom.model = r.model;
     S.custom.report = r.report;
-    if (!r.model) toast('불러올 수 있는 가중치 파일이 없었어요');
+    if (!r.model) toast('불러올 수 있는 가중치 파일이 없었습니다');
   } catch (e) { fail(e); }
   S.custom.uploading = false; render();
 }

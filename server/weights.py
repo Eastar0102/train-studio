@@ -66,7 +66,7 @@ def inspect(path):
     except UnsafeFile as e:
         return {
             "ok": False, "file": path.name,
-            "message": "이 파일은 안전하게 열 수 없어요. 숫자(가중치)만이 아니라 실행 코드가 들어 있을 수 있어요. "
+            "message": "이 파일은 안전하게 열 수 없습니다. 숫자(가중치)만이 아니라 실행 코드가 들어 있을 수 있습니다. "
                        ".safetensors로 변환된 파일을 구해 주세요.",
             "detail": str(e)[:300],
         }

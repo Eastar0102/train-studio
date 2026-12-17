@@ -191,12 +191,12 @@ class JobManager:
         with self.cv:
             for q in self.queues.values():
                 for job in list(q):
-                    job.status, job.error = "canceled", "앱이 꺼져서 멈췄어요."
+                    job.status, job.error = "canceled", "앱이 꺼져서 멈췄습니다."
                     job.save()
                 q.clear()
         for job in list(self.jobs.values()):
             if job.proc and job.status in ("running", "paused"):
-                job.error = "앱이 꺼져서 멈췄어요."
+                job.error = "앱이 꺼져서 멈췄습니다."
                 self.cancel(job.id)
 
     @staticmethod
@@ -205,7 +205,7 @@ class JobManager:
         for p in config.JOBS.glob("*.json"):
             j = read_json(p)
             if j and j.get("status") in ("queued", "running", "paused"):
-                j.update(status="failed", error="앱이 꺼져서 멈췄어요.", eta_sec=None)
+                j.update(status="failed", error="앱이 꺼져서 멈췄습니다.", eta_sec=None)
                 write_json(p, j)
 
     def active(self):
@@ -235,7 +235,7 @@ class JobManager:
             try:
                 self._run(job)
             except Exception as e:  # keep the runner alive for the next job
-                job.status, job.error = "failed", f"작업 관리 중 문제가 생겼어요: {e}"
+                job.status, job.error = "failed", f"작업 관리 중 문제가 생겼습니다: {e}"
                 job.save()
             with self.cv:
                 if not queue:   # the setting belongs to this lane's thread; the other lane keeps its own
@@ -278,7 +278,7 @@ class JobManager:
                 job.status = "failed"
                 job.error = job.error or self._explain(job)
         except Exception as e:  # worker could not even start
-            job.status, job.error = "failed", f"작업을 시작하지 못했어요: {e}"
+            job.status, job.error = "failed", f"작업을 시작하지 못했습니다: {e}"
         finally:
             log_file.close()
             job.ended = time.time()
@@ -338,8 +338,8 @@ class JobManager:
     def _explain(job):
         tail = "\n".join(list(job.log)[-8:])
         if "CUDA out of memory" in tail or "OutOfMemory" in tail:
-            return "그래픽카드 메모리가 부족해요. 다른 프로그램을 닫거나 더 가벼운 설정으로 다시 해 보세요."
-        return "작업 중 문제가 생겼어요. 아래 기록을 확인해 주세요."
+            return "그래픽카드 메모리가 부족합니다. 다른 프로그램을 닫거나 더 가벼운 설정으로 다시 해 보세요."
+        return "작업 중 문제가 생겼습니다. 아래 기록을 확인해 주세요."
 
 
 manager = JobManager()

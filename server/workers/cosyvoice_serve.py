@@ -17,7 +17,7 @@ def speak(m, req):
     import soundfile as sf
     import torch
     if not (req.get("ref_text") or "").strip():
-        raise RuntimeError("참고 문장의 글자가 없어요. 데이터 정리에서 문장을 확인해 주세요.")
+        raise RuntimeError("참고 문장의 글자가 없습니다. 데이터 정리에서 문장을 확인해 주세요.")
     parts = [o["tts_speech"] for o in m.inference_zero_shot(req["text"], req["ref_text"], req["ref"][0], stream=False,
                                                               speed=float(req.get("speed") or 1.0))]
     wav = torch.cat(parts, dim=1).squeeze(0).cpu().numpy()

@@ -283,7 +283,7 @@ def docx_text(raw: bytes):
     """The text of a Word .docx, paragraph by paragraph (standard library only)."""
     z = zipfile.ZipFile(io.BytesIO(raw))
     if z.getinfo("word/document.xml").file_size > MAX_XML:
-        raise ValueError("문서가 너무 커요")
+        raise ValueError("문서가 너무 큽니다")
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     out = []
     for p in ElementTree.fromstring(z.read("word/document.xml")).iter(w + "p"):
@@ -307,7 +307,7 @@ def pdf_text(raw: bytes):
         raise MissingTool("pypdf")
     r = PdfReader(io.BytesIO(raw))
     if r.is_encrypted and not r.decrypt(""):
-        raise ValueError("암호가 걸린 PDF예요. 암호를 푼 PDF를 넣어 주세요.")
+        raise ValueError("암호가 걸린 PDF입니다. 암호를 푼 PDF를 넣어 주세요.")
     pages = [(pg.extract_text() or "") for pg in r.pages]
     return "\n\n".join(pages), len(pages)
 
@@ -389,19 +389,19 @@ def inspect(name, raw):
         return inspect_doc(name, raw)    # any other text: a document
     except MissingTool:
         return {"kind": "doc", "count": 0, "need_tool": "pypdf",
-                "error": "PDF를 읽는 도구(pypdf)가 아직 없어요. ‘PDF 읽기 도구 설치’를 누른 뒤 다시 넣어 주세요."}
+                "error": "PDF를 읽는 도구(pypdf)가 아직 없습니다. ‘PDF 읽기 도구 설치’를 누른 뒤 다시 넣어 주세요."}
     except Exception as e:   # broken file: say so instead of failing the whole upload
-        return {"kind": "unknown", "count": 0, "error": f"파일을 읽지 못했어요: {e}"[:200]}
+        return {"kind": "unknown", "count": 0, "error": f"파일을 읽지 못했습니다: {e}"[:200]}
 
 
 def inspect_doc(name, raw):
     text, pages = doc_text(name, raw)
     parts = chunks(text)
     if not parts:
-        why = "글자를 찾지 못했어요." + (" 스캔한 PDF(그림으로 된 쪽)는 읽을 수 없어요." if pages else "")
+        why = "글자를 찾지 못했습니다." + (" 스캔한 PDF(그림으로 된 쪽)는 읽을 수 없습니다." if pages else "")
         return {"kind": "doc", "count": 0, "error": why}
     if pages and len(text) < 30 * pages:
-        return {"kind": "doc", "count": 0, "error": f"{pages}쪽인데 글자가 거의 없어요. 스캔한 PDF는 읽을 수 없어요."}
+        return {"kind": "doc", "count": 0, "error": f"{pages}쪽인데 글자가 거의 없습니다. 스캔한 PDF는 읽을 수 없습니다."}
     return {"kind": "doc", "count": len(parts), "chars": len(text), "pages": pages, "chunks": parts}
 
 

@@ -54,7 +54,7 @@ def main(model_dir, manifest):
     d = files()
     safe_loading()
     if not torch.cuda.is_available():
-        fail("NVIDIA 그래픽카드를 쓸 수 없어서 학습할 수 없어요. 빠른 복제는 그래픽카드 없이도 돼요.")
+        fail("NVIDIA 그래픽카드를 쓸 수 없어서 학습할 수 없습니다. 빠른 복제는 그래픽카드 없이도 됩니다.")
     dev = torch.device("cuda")
     vram = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
     emit(type="progress", pct=1, stage="준비")
@@ -99,7 +99,7 @@ def main(model_dir, manifest):
                         "root_path": "", "audio_unique_name": c["id"]})
     skipped += len(clips) - len(usable)
     if len(samples) < 2:
-        fail("학습에 쓸 수 있는 문장이 너무 적어요. 1~11초 길이의 문장이 더 필요해요.")
+        fail("학습에 쓸 수 있는 문장이 너무 적습니다. 1~11초 길이의 문장이 더 필요합니다.")
     eval_s, train_s = samples[:p["eval_n"]], samples[p["eval_n"]:]
 
     ck_dir = model_dir / "ckpt"
@@ -113,10 +113,10 @@ def main(model_dir, manifest):
         start = done[-1][0] + 1
         for e, f in done:
             emit(type="checkpoint", name=f"{e}회", pct=round(8 + 90 * e / p["epochs"]), path=str(f))
-        print(f"저장해 둔 {done[-1][0]}회차부터 이어서 해요.", flush=True)
+        print(f"저장해 둔 {done[-1][0]}회차부터 이어서 합니다.", flush=True)
     elif os.environ.get("XTTS_START"):   # continuing from another trained XTTS model
         put_gpt(model.xtts.gpt, {k: v.float() for k, v in gpt_state(os.environ["XTTS_START"]).items()})
-        print(f"다른 모델의 학습 결과에서 시작해요: {os.environ['XTTS_START']}", flush=True)
+        print(f"다른 모델의 학습 결과에서 시작합니다: {os.environ['XTTS_START']}", flush=True)
 
     model.to(dev)
     loader = model.get_data_loader(config, is_eval=False, samples=train_s, verbose=False)
@@ -174,7 +174,7 @@ def main(model_dir, manifest):
                     opt.zero_grad(set_to_none=True)
                 step += 1
                 if not math.isfinite(float(ld["loss"])):
-                    fail("학습 값이 망가졌어요(NaN). 학습률을 낮춰서 다시 해 주세요.")
+                    fail("학습 값이 망가졌습니다(NaN). 학습률을 낮춰서 다시 해 주세요.")
                 if step % 5 == 0 or i + 1 == steps_per_epoch:
                     emit(type="metric", x=step, values={"xtts_mel": round(float(ld["loss_mel_ce"]), 4),
                                                         "xtts_text": round(float(ld["loss_text_ce"]), 4)})
@@ -197,7 +197,7 @@ def main(model_dir, manifest):
                 hist_file.write_text(json.dumps(history), encoding="utf-8")
                 emit(type="checkpoint", name=f"{epoch}회", pct=round(8 + 90 * epoch / p["epochs"]), path=str(f))
     except torch.cuda.OutOfMemoryError:
-        fail("그래픽카드 메모리가 부족해요. 고급 설정에서 ‘한 번에 보는 문장 수’를 1로 줄여 보세요.")
+        fail("그래픽카드 메모리가 부족합니다. 고급 설정에서 ‘한 번에 보는 문장 수’를 1로 줄여 보세요.")
 
     saved = [h for h in history if h["epoch"] in p["save_at"] or h["epoch"] == p["epochs"]]
     scored = [h for h in saved if h["val"] is not None]

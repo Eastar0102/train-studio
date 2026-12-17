@@ -52,29 +52,29 @@ def check(cfg, names, weight_bytes, tok_cfg=None):
     out = {"ok": False, "problems": problems, "arch": "", "model_type": "", "params_b": 0, "vram_gb": 0}
     if cfg is None:
         if any(n.endswith(".gguf") for n in low):
-            problems.append("GGUF 파일은 이미 줄여 둔 실행용 파일이라 학습할 수 없어요. 같은 모델의 원본(safetensors) 파일을 넣어 주세요.")
+            problems.append("GGUF 파일은 이미 줄여 둔 실행용 파일이라 학습할 수 없습니다. 같은 모델의 원본(safetensors) 파일을 넣어 주세요.")
         else:
-            problems.append("Hugging Face 형식 모델이 아니에요 (config.json이 없어요).")
+            problems.append("Hugging Face 형식 모델이 아닙니다 (config.json이 없습니다).")
         return out
     mt = str(cfg.get("model_type") or "")
     out["model_type"], out["arch"] = mt, SUPPORTED.get(mt, mt or "알 수 없음")
     if cfg.get("auto_map"):
-        problems.append("이 모델은 함께 들어 있는 별도 코드가 있어야 열려요. 그런 코드는 안전을 위해 실행하지 않아요.")
+        problems.append("이 모델은 함께 들어 있는 별도 코드가 있어야 열립니다. 그런 코드는 안전을 위해 실행하지 않습니다.")
     elif mt not in SUPPORTED:
-        problems.append(f"‘{mt or '알 수 없음'}’ 구조는 아직 학습할 수 없어요. 지금 되는 구조: {SUPPORTED_TEXT}.")
+        problems.append(f"‘{mt or '알 수 없음'}’ 구조는 아직 학습할 수 없습니다. 지금 되는 구조: {SUPPORTED_TEXT}.")
     if cfg.get("quantization_config") or (cfg.get("text_config") or {}).get("quantization_config"):
-        problems.append("이미 줄여 둔(양자화) 모델이에요. 줄이기 전 원본을 넣어 주세요.")
+        problems.append("이미 줄여 둔(양자화) 모델입니다. 줄이기 전 원본을 넣어 주세요.")
     if not has_st:
         if any(n.endswith((".bin", ".pt", ".pth")) for n in low):
-            problems.append("가중치가 .bin 형식만 있어요. 안전한 safetensors 형식이 들어 있는 모델을 골라 주세요.")
+            problems.append("가중치가 .bin 형식만 있습니다. 안전한 safetensors 형식이 들어 있는 모델을 골라 주세요.")
         elif any(n.endswith(".gguf") for n in low):
-            problems.append("GGUF 파일만 있어요. 학습하려면 원본(safetensors) 파일이 필요해요.")
+            problems.append("GGUF 파일만 있습니다. 학습하려면 원본(safetensors) 파일이 필요합니다.")
         else:
-            problems.append("가중치 파일(.safetensors)이 없어요.")
+            problems.append("가중치 파일(.safetensors)이 없습니다.")
     if not {"tokenizer.json", "tokenizer.model", "vocab.json"} & set(low):
-        problems.append("글자를 숫자로 바꾸는 토크나이저 파일이 없어요 (tokenizer.json 등).")
+        problems.append("글자를 숫자로 바꾸는 토크나이저 파일이 없습니다 (tokenizer.json 등).")
     if not ((tok_cfg or {}).get("chat_template") or {"chat_template.jinja", "chat_template.json"} & set(low)):
-        problems.append("대화 형식(chat template)이 없는 기본(base) 모델이에요. 이름에 Instruct, -it, Chat이 붙은 대화용 모델을 골라 주세요.")
+        problems.append("대화 형식(chat template)이 없는 기본(base) 모델입니다. 이름에 Instruct, -it, Chat이 붙은 대화용 모델을 골라 주세요.")
     dtype = str(cfg.get("torch_dtype") or cfg.get("dtype") or (cfg.get("text_config") or {}).get("torch_dtype") or "bfloat16")
     params_b = sum(weight_bytes) / BYTES.get(dtype, 2) / 1e9
     out["params_b"], out["vram_gb"] = round(params_b, 2), vram_for(params_b)
@@ -94,7 +94,7 @@ def find_folder(raw):
     Hugging Face cache folder, models--Org--Name/snapshots/<commit>)."""
     d = Path(str(raw).strip().strip('"').strip("'")).expanduser()
     if not str(raw).strip() or not d.is_dir():
-        raise ValueError("폴더를 찾지 못했어요. 탐색기 주소창의 경로를 그대로 붙여 넣어 주세요.")
+        raise ValueError("폴더를 찾지 못했습니다. 탐색기 주소창의 경로를 그대로 붙여 넣어 주세요.")
     if (d / "config.json").is_file():
         return d
     inside = [p.parent for p in list(d.glob("*/config.json")) + list(d.glob("*/*/config.json"))
@@ -126,11 +126,11 @@ def _get(url, what):
     try:
         r = requests.get(url, timeout=20)
     except requests.RequestException:
-        raise ValueError("Hugging Face에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.")
+        raise ValueError("Hugging Face에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.")
     if r.status_code in (401, 403, 404):
         return None
     if r.status_code >= 400:
-        raise ValueError(f"Hugging Face가 {what}을(를) 주지 않았어요 ({r.status_code}). 잠시 뒤 다시 해 주세요.")
+        raise ValueError(f"Hugging Face가 {what}을(를) 주지 않았습니다 ({r.status_code}). 잠시 뒤 다시 해 주세요.")
     try:
         return r.json()
     except ValueError:
@@ -141,7 +141,7 @@ def inspect_repo(text):
     repo = parse_repo(text)
     info = _get(f"{hub()}/api/models/{repo}", "모델 정보")
     if not info or not info.get("sha"):
-        raise ValueError(f"Hugging Face에서 ‘{repo}’를 찾지 못했어요. 이름을 확인해 주세요. 비공개 모델은 직접 받은 뒤 ‘내 PC의 폴더’로 추가해 주세요.")
+        raise ValueError(f"Hugging Face에서 ‘{repo}’를 찾지 못했습니다. 이름을 확인해 주세요. 비공개 모델은 직접 받은 뒤 ‘내 PC의 폴더’로 추가해 주세요.")
     repo, sha = info.get("id") or info.get("modelId") or repo, info["sha"]
     card = info.get("cardData") or {}
     lic = card.get("license") or next((t[8:] for t in info.get("tags") or [] if t.startswith("license:")), "")
@@ -150,7 +150,7 @@ def inspect_repo(text):
             "url": f"https://huggingface.co/{repo}"}
     if info.get("gated"):
         return {**base, "ok": False, "arch": "", "model_type": "", "params_b": 0, "vram_gb": 0, "gb": 0,
-                "problems": ["이 모델은 Hugging Face에 로그인해서 약관에 동의해야 받을 수 있어요. 웹사이트에서 직접 받은 뒤 ‘내 PC의 폴더’로 추가해 주세요."]}
+                "problems": ["이 모델은 Hugging Face에 로그인해서 약관에 동의해야 받을 수 있습니다. 웹사이트에서 직접 받은 뒤 ‘내 PC의 폴더’로 추가해 주세요."]}
     tree = _get(f"{hub()}/api/models/{repo}/tree/{sha}?recursive=true", "파일 목록") or []
     top = [f for f in tree if f.get("type") == "file" and "/" not in f["path"]]
     names = [f["path"] for f in top]
@@ -175,12 +175,12 @@ def find(eid):
 def add(res, name=""):
     """Keep a checked model. -> its entry."""
     if not res.get("ok"):
-        raise ValueError(" ".join(res.get("problems") or ["이 모델은 추가할 수 없어요."]))
+        raise ValueError(" ".join(res.get("problems") or ["이 모델은 추가할 수 없습니다."]))
     key = res["path"] if res["source"] == "folder" else f"{res['repo']}@{res['revision']}"
     have = entries()
     for e in have:
         if (e.get("path") if e["source"] == "folder" else f"{e['repo']}@{e['revision']}") == key:
-            raise ValueError(f"이미 ‘{e['name']}’(으)로 추가해 둔 모델이에요.")
+            raise ValueError(f"이미 ‘{e['name']}’(으)로 추가해 둔 모델입니다.")
     e = {"id": "my_" + hashlib.sha1(key.lower().encode()).hexdigest()[:8], "name": (name or res["name"]).strip()[:60] or res["name"],
          **{k: res.get(k) for k in ("source", "path", "repo", "revision", "url", "arch", "model_type", "params_b",
                                     "vram_gb", "gb", "license", "commercial")}, "added": time.time()}

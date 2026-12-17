@@ -97,7 +97,7 @@ def test_download_list_and_delete(tmp_path):
         job = requests.post(f"{url}/api/model-files/xtts/download").json()
         j = wait(url, job["id"])
         assert j["status"] == "done", j["log_tail"]
-        assert any("이어서 받을게요" in l for l in j["log_tail"])         # the cut-off download was resumed
+        assert any("이어서 받습니다" in l for l in j["log_tail"])         # the cut-off download was resumed
         d = tmp_path / "engines" / "weights" / "xtts"
         assert (d / "model.pth").read_bytes() == files["model.pth"]
         assert not (d / "samples").exists() and not list(d.rglob("*.part"))

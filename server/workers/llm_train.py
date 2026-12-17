@@ -56,7 +56,7 @@ def main(model_dir, data_file):
     system = os.environ.get("LLM_SYSTEM") or ""
     data = [x["messages"] for x in json.loads(Path(data_file).read_text(encoding="utf-8"))]
     if not torch.cuda.is_available():
-        fail("NVIDIA 그래픽카드를 쓸 수 없어서 학습할 수 없어요.")
+        fail("NVIDIA 그래픽카드를 쓸 수 없어서 학습할 수 없습니다.")
     vram = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
     cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
     params_b = sum(f.stat().st_size for f in d.glob("*.safetensors")) / 2 / 1e9   # bf16: 2 bytes a weight
@@ -84,7 +84,7 @@ def main(model_dir, data_file):
             continue
         (val if i in val_idx else train).append(enc)
     if len(train) < 4:
-        fail("학습에 쓸 대화가 너무 적어요. 대화가 너무 길면 빠지니, 데이터를 더 넣거나 ‘한 번에 읽는 길이’를 늘려 주세요.")
+        fail("학습에 쓸 대화가 너무 적습니다. 대화가 너무 길면 빠지니, 데이터를 더 넣거나 ‘한 번에 읽는 길이’를 늘려 주세요.")
     ex_src = [data[i] for i in sorted(val_idx)][:N_EXAMPLES] or data[:N_EXAMPLES]
     examples = [{"q": m[:-1], "want": m[-1]["content"]} for m in ex_src]
 
@@ -150,7 +150,7 @@ def main(model_dir, data_file):
                 emit(type="checkpoint", name=f"{e}회", pct=round(8 + 89 * e / p["epochs"]), path=str(ck_dir / f"epoch-{e}.json"))
             if v is not None:
                 emit(type="metric", x=e * steps_per_epoch, values={"llm_val": round(v, 4)})
-        print(f"저장해 둔 {state['epoch']}회까지 이어서 해요.", flush=True)
+        print(f"저장해 둔 {state['epoch']}회까지 이어서 합니다.", flush=True)
     emit(type="info", data={
         "base_model": cfg.get("_name_or_path") or d.name, "epochs": p["epochs"], "batch": p["batch"],
         "grad_accum": p["accum"], "lr": p["lr"], "lora_rank": p["lora_rank"], "max_len": p["max_len"],
@@ -176,7 +176,7 @@ def main(model_dir, data_file):
             for i, (ids, lab, att) in enumerate(batches(order, p["batch"], tok.pad_token_id)):
                 loss = loss_of(ids, lab, att)
                 if not torch.isfinite(loss):
-                    fail("학습 값이 망가졌어요(NaN). 고급 설정에서 학습률을 낮춰서 다시 해 주세요.")
+                    fail("학습 값이 망가졌습니다(NaN). 고급 설정에서 학습률을 낮춰서 다시 해 주세요.")
                 (loss / p["accum"]).backward()
                 if (i + 1) % p["accum"] == 0 or (i + 1) * p["batch"] >= len(order):
                     torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -208,7 +208,7 @@ def main(model_dir, data_file):
                 emit(type="checkpoint", name=f"{epoch}회", pct=round(8 + 89 * epoch / p["epochs"]),
                      path=str(ck_dir / f"epoch-{epoch}.json"))
     except torch.cuda.OutOfMemoryError:
-        fail("그래픽카드 메모리가 부족해요. 고급 설정에서 ‘한 번에 읽는 길이’를 줄이거나 더 작은 모델을 골라 주세요.")
+        fail("그래픽카드 메모리가 부족합니다. 고급 설정에서 ‘한 번에 읽는 길이’를 줄이거나 더 작은 모델을 골라 주세요.")
 
     saved = [h for h in history if h[0] and (ck_dir / f"epoch-{h[0]}.json").exists()]
     scored = [h for h in saved if h[1] is not None]

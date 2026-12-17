@@ -76,7 +76,7 @@ class Engine:
         return out
 
     def status(self, settings):
-        return {"ready": False, "note": "아직 지원하지 않아요"}
+        return {"ready": False, "note": "아직 지원하지 않습니다"}
 
     def info(self, settings, gpu_gb=None):
         st = self.status(settings)
@@ -118,7 +118,7 @@ def one_on_gpu(keep):
 # ---------------------------------------------------------------- demo
 class DemoEngine(Engine):
     id, name = "demo", "데모 엔진"
-    desc = "소리를 만들지 않는 연습용. 정리부터 써보기까지 흐름만 확인해요."
+    desc = "소리를 만들지 않는 연습용. 정리부터 써보기까지 흐름만 확인합니다."
     tags = ["설치 필요 없음", "흐름 확인용"]
     rec_min, vram_gb = 1, 0
     can_train = can_clone = has_base = can_resume = True
@@ -126,13 +126,13 @@ class DemoEngine(Engine):
     stages = [["데이터 준비", 0, 10], ["음색 익히기", 10, 80], ["발음 다듬기", 80, 100]]
     train_options = [
         dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=100, step=1, default=8,
-             hint="데모에서는 숫자만 기록돼요."),
+             hint="데모에서는 숫자만 기록됩니다."),
         dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
-             default=None, auto="4", hint="데모에서는 숫자만 기록돼요."),
+             default=None, auto="4", hint="데모에서는 숫자만 기록됩니다."),
     ]
 
     def status(self, settings):
-        return {"ready": True, "note": "바로 쓸 수 있어요"}
+        return {"ready": True, "note": "바로 쓸 수 있습니다"}
 
     def train_job(self, model_dir, manifest, params):
         args = ["-m", "server.workers.demo_train", str(model_dir), str(manifest), str(params.get("epochs", 8))]
@@ -164,7 +164,7 @@ class DemoEngine(Engine):
 # ---------------------------------------------------------------- GPT-SoVITS
 class GPTSoVITS(Engine):
     id, name = "gpt_sovits", "GPT-SoVITS"
-    desc = "녹음이 적어도 목소리를 잘 따라 해요. 한국어 학습 가능."
+    desc = "녹음이 적어도 목소리를 잘 따라 합니다. 한국어 학습 가능."
     tags = ["한국어", "빠른 복제 가능", "적은 데이터"]
     rec_min, vram_gb = 10, 8
     can_clone = can_train = has_base = can_resume = True
@@ -174,29 +174,29 @@ class GPTSoVITS(Engine):
     stages = [["데이터 분석", 0, 22], ["음색 익히기 (SoVITS)", 22, 62], ["말투 익히기 (GPT)", 62, 100]]
     train_options = [
         dict(key="epochs", group="반복", label="음색 학습 반복 (SoVITS)", type="int", min=1, max=50, step=1, default=8,
-             hint="목소리 결을 익히는 횟수예요. 늘리면 원래 목소리에 더 가까워지지만, 너무 많으면 소리가 갈라지거나 딱딱해질 수 있어요."),
+             hint="목소리 결을 익히는 횟수입니다. 늘리면 원래 목소리에 더 가까워지지만, 너무 많으면 소리가 갈라지거나 딱딱해질 수 있습니다."),
         dict(key="epochs_gpt", group="반복", label="말투 학습 반복 (GPT)", type="int", min=0, max=100, step=1,
              default=None, auto="음색 반복의 약 2배",
-             hint="억양과 말 빠르기를 익히는 횟수예요. 0으로 두면 말투는 기본 모델 그대로 쓰고 학습 시간이 크게 줄어요."),
+             hint="억양과 말 빠르기를 익히는 횟수입니다. 0으로 두면 말투는 기본 모델 그대로 쓰고 학습 시간이 크게 줄어듭니다."),
         dict(key="saves_sovits", group="반복", label="음색 중간 결과 수", type="int", min=1, max=10, step=1,
              default=None, auto="2개",
-             hint="학습 도중 몇 번 저장해 둘지예요. 많으면 나중에 더 골라 들을 수 있지만 저장 공간을 더 써요."),
+             hint="학습 도중 몇 번 저장해 둘지입니다. 많으면 나중에 더 골라 들을 수 있지만 저장 공간을 더 씁니다."),
         dict(key="saves_gpt", group="반복", label="말투 중간 결과 수", type="int", min=1, max=10, step=1,
-             default=None, auto="3개", hint="말투 학습 도중 저장해 둘 횟수예요."),
+             default=None, auto="3개", hint="말투 학습 도중 저장해 둘 횟수입니다."),
         dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
              default=None, auto="그래픽카드에 맞춤",
-             hint="크면 빨리 끝나지만 메모리를 많이 써요. ‘메모리가 부족해요’ 오류가 나면 줄여 보세요."),
+             hint="크면 빨리 끝나지만 메모리를 많이 씁니다. ‘메모리가 부족합니다’ 오류가 나면 줄여 보세요."),
         dict(key="fp16", group="메모리", label="반정밀도로 학습 (fp16)", type="bool", default=None, auto="켜짐",
-             hint="메모리를 아끼고 빨라요. 결과에서 지직거리는 소리가 나면 꺼 보세요."),
+             hint="메모리를 아끼고 빠릅니다. 결과에서 지직거리는 소리가 나면 꺼 보세요."),
         dict(key="lr_sovits", group="학습률", label="음색 학습률", type="float", min=0.00001, max=0.001, step=0.00001,
              default=None, auto="0.0001",
-             hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 바뀌지만 불안정해질 수 있어요."),
+             hint="한 번에 얼마나 크게 고칠지입니다. 높이면 빨리 바뀌지만 불안정해질 수 있습니다."),
         dict(key="text_low_lr_rate", group="학습률", label="문장 부분 학습률 비율", type="float", min=0.1, max=1.0,
-             step=0.05, default=None, auto="0.4", hint="발음 관련 부분은 음색 학습률에 이 비율을 곱해 더 천천히 고쳐요."),
+             step=0.05, default=None, auto="0.4", hint="발음 관련 부분은 음색 학습률에 이 비율을 곱해 더 천천히 고칩니다."),
         dict(key="lr_gpt", group="학습률", label="말투 학습률 (최대)", type="float", min=0.001, max=0.05, step=0.001,
-             default=None, auto="0.01", hint="말투 학습이 가장 빠를 때의 학습률이에요."),
+             default=None, auto="0.01", hint="말투 학습이 가장 빠를 때의 학습률입니다."),
         dict(key="seed", group="기타", label="난수 시드", type="int", min=0, max=2 ** 31 - 1, step=1,
-             default=None, auto="1234", hint="같은 데이터와 설정, 같은 시드면 거의 같은 결과가 나와요. 다른 결과를 보고 싶을 때 바꿔 보세요."),
+             default=None, auto="1234", hint="같은 데이터와 설정, 같은 시드면 거의 같은 결과가 나옵니다. 다른 결과를 보고 싶을 때 바꿔 보세요."),
     ]
     PORT = 9880
     # v2Pro base weights, relative to the GPT-SoVITS folder
@@ -225,10 +225,10 @@ class GPTSoVITS(Engine):
         if not root:
             return {"ready": False, "note": "모델 받기에서 준비하거나, 이미 설치한 폴더를 연결해 주세요"}
         if not (root / "api_v2.py").exists():
-            return {"ready": False, "note": "지정한 폴더에서 api_v2.py를 찾지 못했어요"}
+            return {"ready": False, "note": "지정한 폴더에서 api_v2.py를 찾지 못했습니다"}
         missing = [p for p in self.BASE.values() if not (root / p).exists()]
         if missing:
-            return {"ready": False, "note": "v2Pro 기본 모델 파일이 없어요: " + ", ".join(Path(m).name for m in missing)}
+            return {"ready": False, "note": "v2Pro 기본 모델 파일이 없습니다: " + ", ".join(Path(m).name for m in missing)}
         return {"ready": True, "note": "빠른 복제와 학습 모두 가능"}
 
     def _get(self, path, params, timeout=300):
@@ -313,9 +313,9 @@ class GPTSoVITS(Engine):
                     return
                 except Exception:
                     if self._proc.poll() is not None:
-                        raise RuntimeError("GPT-SoVITS 서버가 바로 종료됐어요. 설치 폴더를 확인해 주세요.")
+                        raise RuntimeError("GPT-SoVITS 서버가 바로 종료됐습니다. 설치 폴더를 확인해 주세요.")
                     time.sleep(0.5)
-            raise RuntimeError("GPT-SoVITS 서버가 2분 안에 켜지지 않았어요.")
+            raise RuntimeError("GPT-SoVITS 서버가 2분 안에 켜지지 않았습니다.")
 
     def _pair(self, model, opts, root):
         """Which SoVITS + GPT weights to speak with."""
@@ -340,7 +340,7 @@ class GPTSoVITS(Engine):
         GPTSoVITS.PORT = int(settings["engines"]["gpt_sovits"].get("port") or 9880)
         ref = model.get("ref") or {}
         if not ref.get("path"):
-            raise RuntimeError("참고할 목소리 문장이 없어요. 데이터를 골라 주세요.")
+            raise RuntimeError("참고할 목소리 문장이 없습니다. 데이터를 골라 주세요.")
         lang = settings.get("language", "ko")
         # the server holds one pair of weights at a time; without the lock, a sentence asked for
         # while another checkpoint is loading (e.g. during the automatic check) is read in the wrong voice
@@ -386,8 +386,8 @@ def missing_packages():
 
 class Whisper(Engine):
     id, kind, name = "whisper", "stt", "Whisper"
-    desc = "OpenAI Whisper large-v3-turbo에 내 목소리와 자주 쓰는 단어를 더 학습해요."
-    tags = ["한국어", "LoRA", "데이터 정리에도 써요"]
+    desc = "OpenAI Whisper large-v3-turbo에 내 목소리와 자주 쓰는 단어를 더 학습합니다."
+    tags = ["한국어", "LoRA", "데이터 정리에도 씁니다"]
     rec_min, vram_gb = 10, 6
     can_train = can_resume = True
     license_note = "MIT"
@@ -397,23 +397,23 @@ class Whisper(Engine):
     stages = [["준비", 0, 10], ["내 말 익히기", 10, 95], ["받아쓰기용으로 바꾸기", 95, 100]]
     train_options = [
         dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=30, step=1, default=5,
-             hint="문장 전체를 몇 번 볼지예요. 많을수록 내 말에 더 맞춰지지만, 너무 많으면 다른 사람 말이나 새 문장을 오히려 못 알아들을 수 있어요."),
+             hint="문장 전체를 몇 번 볼지입니다. 많을수록 내 말에 더 맞춰지지만, 너무 많으면 다른 사람 말이나 새 문장을 오히려 못 알아들을 수 있습니다."),
         dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=32, step=1,
              default=None, auto="그래픽카드에 맞춤",
              hint="메모리가 부족하다는 오류가 나면 줄여 주세요."),
         dict(key="lr", group="세부", label="학습률", type="float", min=0.000005, max=0.001, step=0.00001,
-             default=None, auto="0.0001", hint="한 번에 얼마나 크게 고칠지예요. 크면 빨리 배우지만 원래 실력을 잃기 쉬워요."),
+             default=None, auto="0.0001", hint="한 번에 얼마나 크게 고칠지입니다. 크면 빨리 배우지만 원래 실력을 잃기 쉽습니다."),
         dict(key="lora_rank", group="세부", label="LoRA rank", type="int", min=4, max=64, step=4, default=None, auto="16",
-             hint="새로 배우는 부분의 크기예요. 크면 더 많이 배울 수 있지만 중간 결과 파일이 커져요."),
+             hint="새로 배우는 부분의 크기입니다. 크면 더 많이 배울 수 있지만 중간 결과 파일이 커집니다."),
         dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
-             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉽습니다."),
     ]
 
     def status(self, settings):
         miss = missing_packages()
         if miss:
-            return {"ready": False, "note": f"학습 도구({', '.join(miss)})를 설치해야 해요"}
-        return {"ready": True, "note": "바로 학습할 수 있어요"}
+            return {"ready": False, "note": f"학습 도구({', '.join(miss)})를 설치해야 합니다"}
+        return {"ready": True, "note": "바로 학습할 수 있습니다"}
 
     def train_job(self, model_dir, manifest, params):
         s = config.load_settings()
@@ -438,8 +438,8 @@ class ServedEngine(Engine):
     def status(self, settings):
         todo = self.todo()
         if not todo:
-            return {"ready": True, "note": "빠른 복제와 학습 모두 가능" if self.can_train else "빠른 복제로 바로 쓸 수 있어요"}
-        return {"ready": False, "note": "먼저 준비해야 해요 (" + " · ".join(t["label"] for t in todo) + ")"}
+            return {"ready": True, "note": "빠른 복제와 학습 모두 가능" if self.can_train else "빠른 복제로 바로 쓸 수 있습니다"}
+        return {"ready": False, "note": "먼저 준비해야 합니다 (" + " · ".join(t["label"] for t in todo) + ")"}
 
     def _env(self):
         from . import model_files
@@ -485,7 +485,7 @@ class ServedEngine(Engine):
             p.answers.put(None)
         threading.Thread(target=read, daemon=True).start()
         self._proc, self._cpu = p, cpu
-        self._answer(p, 0, 300, f"{self.name}을(를) 불러오지 못했어요")
+        self._answer(p, 0, 300, f"{self.name}을(를) 불러오지 못했습니다")
 
     @staticmethod
     def _answer(p, want, timeout, what):
@@ -495,7 +495,7 @@ class ServedEngine(Engine):
             try:
                 a = p.answers.get(timeout=max(0.1, end - time.time()))
             except queue.Empty:
-                raise RuntimeError(f"{what}: 시간이 너무 오래 걸려요")
+                raise RuntimeError(f"{what}: 시간이 너무 오래 걸립니다")
             if a is None:
                 tail = "\n".join(p.log[-5:])
                 raise RuntimeError(f"{what}. 자세한 기록: {tail}")
@@ -512,7 +512,7 @@ class ServedEngine(Engine):
         from .jobs import manager
         ref = model.get("ref") or {}
         if not ref.get("path"):
-            raise RuntimeError("참고할 목소리 문장이 없어요. 데이터를 골라 주세요.")
+            raise RuntimeError("참고할 목소리 문장이 없습니다. 데이터를 골라 주세요.")
         st = self.status(None)
         if not st["ready"]:
             raise RuntimeError(st["note"])
@@ -536,13 +536,13 @@ class ServedEngine(Engine):
                    "out": str(out_path), "speed": opts.get("speed", 1.0)}
             p.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
             p.stdin.flush()
-            self._answer(p, req["id"], 600, "문장을 읽지 못했어요")
+            self._answer(p, req["id"], 600, "문장을 읽지 못했습니다")
         return out_path
 
 
 class XTTS(ServedEngine):
     id, name = "xtts", "XTTS v2"
-    desc = "몇 초짜리 참고 문장으로 바로 따라 하고, 학습하면 더 닮아요. 상업 이용 제한."
+    desc = "몇 초짜리 참고 문장으로 바로 따라 하고, 학습하면 더 닮습니다. 상업 이용 제한."
     tags = ["한국어", "빠른 복제", "학습 가능", "비상업"]
     files = env = "xtts"
     serve_module, files_env = "server.workers.xtts_serve", "XTTS_FILES"
@@ -554,15 +554,15 @@ class XTTS(ServedEngine):
     stages = [["준비", 0, 8], ["말투와 음색 익히기", 8, 100]]
     train_options = [
         dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=40, step=1, default=6,
-             hint="문장 전체를 몇 번 볼지예요. 늘리면 내 목소리에 더 가까워지지만, 너무 많으면 발음이 뭉개지거나 같은 말을 되풀이할 수 있어요."),
+             hint="문장 전체를 몇 번 볼지입니다. 늘리면 내 목소리에 더 가까워지지만, 너무 많으면 발음이 뭉개지거나 같은 말을 되풀이할 수 있습니다."),
         dict(key="saves", group="반복", label="중간 결과 수", type="int", min=1, max=10, step=1, default=None, auto="3개",
-             hint="학습 도중 몇 번 저장해 둘지예요. 하나에 0.8GB 정도예요."),
+             hint="학습 도중 몇 번 저장해 둘지입니다. 하나에 0.8GB 정도입니다."),
         dict(key="batch", group="메모리", label="한 번에 보는 문장 수 (batch)", type="int", min=1, max=8, step=1,
-             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족해요’ 오류가 나면 1로 줄여 보세요."),
+             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족합니다’ 오류가 나면 1로 줄여 보세요."),
         dict(key="lr", group="세부", label="학습률", type="float", min=0.000001, max=0.00005, step=0.000001,
-             default=None, auto="0.000005", hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 닮아지지만 원래 발음 실력을 잃기 쉬워요."),
+             default=None, auto="0.000005", hint="한 번에 얼마나 크게 고칠지입니다. 높이면 빨리 닮아지지만 원래 발음 실력을 잃기 쉽습니다."),
         dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
-             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+             hint="같은 값이면 시험 문장과 학습 순서가 같아져서 결과를 비교하기 쉽습니다."),
     ]
 
     def train_job(self, model_dir, manifest, params):
@@ -589,7 +589,7 @@ class XTTS(ServedEngine):
 
 class F5TTS(ServedEngine):
     id, name = "f5_tts", "F5-TTS"
-    desc = "참고 문장 하나로 억양까지 따라 해요. 한국어는 서툴러요."
+    desc = "참고 문장 하나로 억양까지 따라 합니다. 한국어는 서툽니다."
     tags = ["영어·중국어", "빠른 복제", "비상업"]
     files = env = "f5_tts"
     serve_module, files_env = "server.workers.f5_serve", "F5_FILES"
@@ -599,7 +599,7 @@ class F5TTS(ServedEngine):
 
 class CosyVoice2(ServedEngine):
     id, name = "cosyvoice2", "CosyVoice 2"
-    desc = "한국어 포함 여러 언어, 감정 표현에 강해요. 참고 문장 하나로 바로 따라 해요."
+    desc = "한국어 포함 여러 언어, 감정 표현에 강합니다. 참고 문장 하나로 바로 따라 합니다."
     tags = ["한국어", "다국어", "빠른 복제", "상업 이용 가능"]
     files = env = "cosyvoice2"
     serve_module, files_env = "server.workers.cosyvoice_serve", "COSY_FILES"
@@ -622,19 +622,19 @@ class LLM(ServedEngine):
     stages = [["준비", 0, 8], ["말투와 답변 익히기", 8, 97], ["정리", 97, 100]]
     train_options = [
         dict(key="epochs", group="반복", label="학습 반복 횟수", type="int", min=1, max=20, step=1, default=None,
-             auto="대화 수에 맞춤 (3~6회)", hint="대화 전체를 몇 번 볼지예요. 늘리면 말투가 더 닮지만, 너무 많으면 학습한 문장만 되풀이해요."),
+             auto="대화 수에 맞춤 (3~6회)", hint="대화 전체를 몇 번 볼지입니다. 늘리면 말투가 더 닮지만, 너무 많으면 학습한 문장만 되풀이합니다."),
         dict(key="saves", group="반복", label="중간 결과 수", type="int", min=1, max=20, step=1, default=None, auto="매회",
-             hint="학습 도중 몇 번 저장해 둘지예요. 하나에 수십~수백 MB예요."),
+             hint="학습 도중 몇 번 저장해 둘지입니다. 하나에 수십~수백 MB입니다."),
         dict(key="max_len", group="메모리", label="한 번에 읽는 길이 (토큰)", type="int", min=256, max=4096, step=128,
-             default=None, auto="1024 (큰 모델은 768)", hint="이보다 긴 대화는 앞부분을 잘라요. 줄이면 메모리를 덜 써요."),
+             default=None, auto="1024 (큰 모델은 768)", hint="이보다 긴 대화는 앞부분을 자릅니다. 줄이면 메모리를 덜 씁니다."),
         dict(key="batch", group="메모리", label="한 번에 보는 대화 수 (batch)", type="int", min=1, max=8, step=1,
-             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족해요’ 오류가 나면 1로 줄여 보세요."),
+             default=None, auto="그래픽카드에 맞춤", hint="‘메모리가 부족합니다’ 오류가 나면 1로 줄여 보세요."),
         dict(key="lr", group="세부", label="학습률", type="float", min=0.00001, max=0.001, step=0.00001,
-             default=None, auto="0.0002", hint="한 번에 얼마나 크게 고칠지예요. 높이면 빨리 닮지만 원래 실력을 잃기 쉬워요."),
+             default=None, auto="0.0002", hint="한 번에 얼마나 크게 고칠지입니다. 높이면 빨리 닮지만 원래 실력을 잃기 쉽습니다."),
         dict(key="lora_rank", group="세부", label="LoRA rank", type="int", min=4, max=128, step=4, default=None, auto="16",
-             hint="새로 배우는 부분의 크기예요. 키우면 더 많이 배우지만 파일이 커지고 학습한 문장을 외우기 쉬워요."),
+             hint="새로 배우는 부분의 크기입니다. 키우면 더 많이 배우지만 파일이 커지고 학습한 문장을 외우기 쉽습니다."),
         dict(key="seed", group="세부", label="난수 시드", type="int", min=0, max=999999, step=1, default=None, auto="1234",
-             hint="같은 값이면 시험 대화와 학습 순서가 같아져서 결과를 비교하기 쉬워요."),
+             hint="같은 값이면 시험 대화와 학습 순서가 같아져서 결과를 비교하기 쉽습니다."),
     ]
 
     def __init__(self, id, name, desc, tags, vram_gb, license_note, custom=None):
@@ -648,11 +648,11 @@ class LLM(ServedEngine):
 
     def status(self, settings):
         if self.local and not (Path(self.local) / "config.json").is_file():
-            return {"ready": False, "note": f"모델 폴더를 찾지 못했어요 ({self.local}). 옮겼다면 목록에서 빼고 다시 추가해 주세요."}
+            return {"ready": False, "note": f"모델 폴더를 찾지 못했습니다 ({self.local}). 옮겼다면 목록에서 빼고 다시 추가해 주세요."}
         todo = self.todo()
         if not todo:
             return {"ready": True, "note": "학습과 대화 모두 가능"}
-        return {"ready": False, "note": "먼저 준비해야 해요 (" + " · ".join(t["label"] for t in todo) + ")"}
+        return {"ready": False, "note": "먼저 준비해야 합니다 (" + " · ".join(t["label"] for t in todo) + ")"}
 
     def _env(self):
         return {self.files_env: self.local} if self.local else super()._env()
@@ -722,9 +722,9 @@ class LLM(ServedEngine):
                 try:
                     a = p.answers.get(timeout=max(0.1, end - time.time()))
                 except queue.Empty:
-                    raise RuntimeError("답변이 너무 오래 걸려요")
+                    raise RuntimeError("답변이 너무 오래 걸립니다")
                 if a is None:
-                    raise RuntimeError("대화 모델이 멈췄어요. 자세한 기록: " + "\n".join(p.log[-5:]))
+                    raise RuntimeError("대화 모델이 멈췄습니다. 자세한 기록: " + "\n".join(p.log[-5:]))
                 if a.get("id") != rid:
                     continue   # what was left of an answer nobody waited for
                 if "delta" in a:
@@ -733,19 +733,19 @@ class LLM(ServedEngine):
                     yield {"done": True, **{k: a.get(k) for k in ("text", "tokens", "took", "device")}}
                     return
                 else:
-                    raise RuntimeError(a.get("error") or "답변하지 못했어요")
+                    raise RuntimeError(a.get("error") or "답변하지 못했습니다")
 
 
 LLMS = [
-    LLM("qwen3_4b", "Qwen3 4B", "말투와 업무 답변 모두 무난해요. 12GB 그래픽카드에 알맞아요.",
+    LLM("qwen3_4b", "Qwen3 4B", "말투와 업무 답변 모두 무난합니다. 12GB 그래픽카드에 알맞습니다.",
         ["추천", "한국어", "상업 이용 가능"], 8, "Apache-2.0 (상업 이용 가능)"),
-    LLM("qwen3_1_7b", "Qwen3 1.7B", "가볍고 빨라요. 말투를 익히기엔 충분해요.",
+    LLM("qwen3_1_7b", "Qwen3 1.7B", "가볍고 빠릅니다. 말투를 익히기엔 충분합니다.",
         ["가벼움", "한국어", "상업 이용 가능"], 6, "Apache-2.0 (상업 이용 가능)"),
-    LLM("qwen3_8b", "Qwen3 8B", "답이 더 낫지만 학습이 오래 걸리고 메모리를 많이 써요.",
+    LLM("qwen3_8b", "Qwen3 8B", "답이 더 낫지만 학습이 오래 걸리고 메모리를 많이 씁니다.",
         ["똑똑함", "한국어", "상업 이용 가능"], 11, "Apache-2.0 (상업 이용 가능)"),
-    LLM("gemma3_4b", "Gemma 3 4B", "한국어 문장이 자연스러운 편. Gemma 이용 약관을 따라요.",
+    LLM("gemma3_4b", "Gemma 3 4B", "한국어 문장이 자연스러운 편. Gemma 이용 약관을 따릅니다.",
         ["한국어", "자연스러운 문장", "Gemma 약관"], 9, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
-    LLM("gemma3_12b", "Gemma 3 12B", "가장 크지만 12GB 그래픽카드에선 빠듯하고 오래 걸려요.",
+    LLM("gemma3_12b", "Gemma 3 12B", "가장 크지만 12GB 그래픽카드에선 빠듯하고 오래 걸립니다.",
         ["똑똑함", "한국어", "Gemma 약관"], 13, "Gemma 이용 약관 (상업 이용 가능, 금지된 사용 정책 준수)"),
 ]
 
@@ -754,7 +754,7 @@ def custom_llm(c):
     """One model the user added (server/llm_bases.py) as an LLM like the built-in ones."""
     where = "내 PC의 폴더" if c["source"] == "folder" else "Hugging Face"
     lic = c.get("license") or "직접 확인해 주세요"
-    return LLM(c["id"], c["name"], f"직접 추가한 {c['arch']} 모델이에요 (약 {c['params_b']:.1f}B, {where}).",
+    return LLM(c["id"], c["name"], f"직접 추가한 {c['arch']} 모델입니다 (약 {c['params_b']:.1f}B, {where}).",
                ["직접 추가", c["arch"]], c["vram_gb"], lic, custom=c)
 
 
@@ -777,8 +777,8 @@ class Planned(Engine):
     def status(self, settings):
         from . import model_files
         if self.id in model_files.CATALOG and model_files.state(self.id)[0] == "ready":
-            return {"ready": False, "note": "모델 파일은 받아 뒀어요. 학습과 말하기는 다음 업데이트에서 연결해요"}
-        return {"ready": False, "note": "다음 업데이트에서 연결할 예정이에요"}
+            return {"ready": False, "note": "모델 파일은 받아 뒀습니다. 학습과 말하기는 다음 업데이트에서 연결합니다"}
+        return {"ready": False, "note": "다음 업데이트에서 연결할 예정입니다"}
 
 
 ENGINES = {e.id: e for e in [

@@ -33,7 +33,7 @@ def files():
     need = ["config.json", "model.pth", "vocab.json", "dvae.pth", "mel_stats.pth"]
     miss = [n for n in need if not (d / n).is_file()]
     if miss:
-        fail("XTTS v2 모델 파일이 없어요: " + ", ".join(miss) + ". 설정 → 곧 연결할 모델에서 받아 주세요.")
+        fail("XTTS v2 모델 파일이 없습니다: " + ", ".join(miss) + ". 설정 → 곧 연결할 모델에서 받아 주세요.")
     return d
 
 
@@ -75,4 +75,4 @@ def put_gpt(gpt, state):
     missing, unexpected = gpt.load_state_dict(state, strict=False)
     missing = [k for k in missing if not k.startswith("gpt_inference.")]
     if missing or unexpected:
-        raise RuntimeError(f"체크포인트가 이 모델과 맞지 않아요 (빠짐 {len(missing)}, 남음 {len(unexpected)})")
+        raise RuntimeError(f"체크포인트가 이 모델과 맞지 않습니다 (빠짐 {len(missing)}, 남음 {len(unexpected)})")

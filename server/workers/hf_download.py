@@ -33,9 +33,9 @@ def listing(repo, revision):
             r.raise_for_status()
             return [f for f in r.json() if f.get("type") == "file"]
         except (requests.RequestException, ValueError) as e:
-            print(f"파일 목록을 받지 못했어요 ({e}). 다시 해 볼게요… ({attempt + 1}/5)", flush=True)
+            print(f"파일 목록을 받지 못했습니다 ({e}). 다시 해 봅니다… ({attempt + 1}/5)", flush=True)
             time.sleep(5 * (attempt + 1))
-    fail("Hugging Face에서 파일 목록을 받지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.")
+    fail("Hugging Face에서 파일 목록을 받지 못했습니다. 인터넷 연결을 확인하고 잠시 뒤 다시 해 주세요.")
 
 
 def sha256(path):
@@ -59,13 +59,13 @@ def main(eid):
                 files.append({**f, "src": f["path"], "path": f"{part['sub']}/{f['path']}" if part["sub"] else f["path"],
                               "repo": part["repo"], "revision": part["revision"]})
     if not files:
-        fail("받을 파일을 찾지 못했어요.")
+        fail("받을 파일을 찾지 못했습니다.")
     total = sum(f["size"] for f in files)
     have = lambda f: (dest / f["path"]).is_file() and (dest / f["path"]).stat().st_size == f["size"]
     left = sum(f["size"] for f in files if not have(f))
     free = shutil.disk_usage(dest).free
     if left > free - 1024 ** 3:     # keep 1GB spare
-        fail(f"저장 공간이 부족해요. {left / 2**30:.1f}GB를 더 받아야 하는데 {free / 2**30:.1f}GB만 남았어요.")
+        fail(f"저장 공간이 부족합니다. {left / 2**30:.1f}GB를 더 받아야 하는데 {free / 2**30:.1f}GB만 남았습니다.")
     emit(type="info", data={"repo": spec["repo"], "revision": spec["revision"], "files": len(files),
                             "total_gb": round(total / 2**30, 2), "folder": str(dest)})
     print(f"{spec['repo']}@{spec['revision'][:8]}: 파일 {len(files)}개, {total / 2**30:.2f}GB → {dest}", flush=True)
@@ -90,13 +90,13 @@ def main(eid):
         download(url, part, report=report)
         if part.stat().st_size != f["size"]:
             part.unlink(missing_ok=True)
-            fail(f"‘{f['path']}’ 파일 크기가 맞지 않아서 지웠어요. 다시 받아 주세요.")
+            fail(f"‘{f['path']}’ 파일 크기가 맞지 않아서 지웠습니다. 다시 받아 주세요.")
         oid = (f.get("lfs") or {}).get("oid")
         if oid:
             emit(type="progress", pct=round(97 * (base + f["size"]) / total, 2), stage=f"{f['path']} 확인하는 중")
             if sha256(part) != oid:
                 part.unlink(missing_ok=True)
-                fail(f"‘{f['path']}’ 파일이 손상돼서 지웠어요. 다시 받아 주세요.")
+                fail(f"‘{f['path']}’ 파일이 손상돼서 지웠습니다. 다시 받아 주세요.")
         part.replace(out)
         done = base + f["size"]
 

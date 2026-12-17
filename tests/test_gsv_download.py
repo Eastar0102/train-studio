@@ -58,7 +58,7 @@ def test_download_resumes_and_unpacks(tmp_path):
     finally:
         httpd.shutdown()
     assert p.returncode == 0, p.stdout + p.stderr
-    assert "이어서 받을게요" in p.stdout                     # the cut-off was noticed and resumed
+    assert "이어서 받습니다" in p.stdout                     # the cut-off was noticed and resumed
     result = [json.loads(line[2:]) for line in p.stdout.splitlines() if line.startswith("@@") and '"result"' in line][0]
     root = Path(result["data"]["path"])
     assert root.name == "GPT-SoVITS-test" and setup.is_gsv_folder(root)

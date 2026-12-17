@@ -66,7 +66,7 @@ def run(folder, ask, model_name=""):
     total = sum(len(c) for _, c, _, _ in plan)
     done = sum(len(s["done"]) for _, _, _, s in plan)
     if not total:
-        fail("문답을 만들 문서가 없어요.")
+        fail("문답을 만들 문서가 없습니다.")
     made = 0
     for p, chunks, out_p, state in plan:
         name = p.name[:-5]
@@ -77,7 +77,7 @@ def run(folder, ask, model_name=""):
             try:
                 text = ask([{"role": "user", "content": PROMPT.format(n=n, text=chunk)}], 160 * n + 80)
             except Exception as e:   # one chunk the model trips over should not cost the rest
-                print(f"{name} {i + 1}번째 조각에서 멈췄어요: {e}", flush=True)
+                print(f"{name} {i + 1}번째 조각에서 멈췄습니다: {e}", flush=True)
                 text = ""
             pairs = parse(text)[:n]
             state["items"] = [x for x in state["items"] if x["chunk"] != i] + [{"chunk": i, "q": q, "a": a} for q, a in pairs]
@@ -98,7 +98,7 @@ def main(folder):
     gpu = torch.cuda.is_available()
     emit(type="progress", pct=1, stage="모델 불러오는 중")
     tok, model = load(d, gpu=gpu)
-    print(f"{d.name} · {'GPU' if gpu else 'CPU (느려요)'}", flush=True)
+    print(f"{d.name} · {'GPU' if gpu else 'CPU (느림)'}", flush=True)
     run(folder, lambda msgs, max_new: generate(tok, model, msgs, SYSTEM, max_new=max_new, temperature=0.3)[0], d.name)
 
 

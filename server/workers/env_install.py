@@ -46,7 +46,7 @@ def main(eid):
     if not py.exists():
         base = getattr(sys, "_base_executable", sys.executable)   # the Python the studio's venv was made from
         if run([base, "-m", "venv", str(d)], "실행 환경 만드는 중", 0, 5) != 0 or not py.exists():
-            fail("실행 환경을 만들지 못했어요. 자세한 기록을 확인해 주세요.")
+            fail("실행 환경을 만들지 못했습니다. 자세한 기록을 확인해 주세요.")
     for src in spec.get("sources", []):   # code that is not a package: a fixed commit, checked, unpacked
         out = d / "src" / src["name"]
         if not (out / ".studio-ok").exists():
@@ -57,7 +57,7 @@ def main(eid):
             h = hashlib.sha256(part.read_bytes()).hexdigest()
             if h != src["sha256"]:
                 part.unlink(missing_ok=True)
-                fail(f"{src['name']} 코드가 예상한 것과 달라서 지웠어요. 잠시 뒤 다시 해 주세요.")
+                fail(f"{src['name']} 코드가 예상한 것과 달라서 지웠습니다. 잠시 뒤 다시 해 주세요.")
             shutil.rmtree(out, ignore_errors=True)
             with zipfile.ZipFile(part) as z:
                 top = z.namelist()[0].split("/")[0]
@@ -81,16 +81,16 @@ def main(eid):
         for attempt in range(3):
             if run(pip + extra + st["packages"], f"{st['label']} 설치하는 중", lo, hi) == 0:
                 break
-            print(f"설치가 실패했어요. 다시 해 볼게요… ({attempt + 1}/3)", flush=True)
+            print(f"설치가 실패했습니다. 다시 해 봅니다… ({attempt + 1}/3)", flush=True)
             time.sleep(5)
         else:
-            fail(f"{st['label']}을(를) 설치하지 못했어요. 인터넷 연결과 저장 공간을 확인하고 다시 눌러 주세요. 받은 부분은 남아 있어요.")
+            fail(f"{st['label']}을(를) 설치하지 못했습니다. 인터넷 연결과 저장 공간을 확인하고 다시 눌러 주세요. 받은 부분은 남아 있습니다.")
     emit(type="progress", pct=95, stage="불러와지는지 확인하는 중")
     p = subprocess.run([str(py), "-c", spec["check"]], capture_output=True, text=True, encoding="utf-8",
                        errors="replace", creationflags=NO_WINDOW)
     print((p.stdout + p.stderr).strip()[-3000:], flush=True)
     if p.returncode != 0:
-        fail("설치는 끝났지만 불러오지 못했어요. 자세한 기록을 확인해 주세요.")
+        fail("설치는 끝났지만 불러오지 못했습니다. 자세한 기록을 확인해 주세요.")
     (d / "studio-env.json").write_text(json.dumps({"spec": envs.spec_hash(eid), "done_at": time.time(),
                                                    "check": p.stdout.strip()}, ensure_ascii=False), encoding="utf-8")
     emit(type="result", data={"folder": str(d), "check": p.stdout.strip()})

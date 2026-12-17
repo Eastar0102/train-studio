@@ -60,7 +60,7 @@ SPECS = {
         "check": "import torch; from cosyvoice.cli.cosyvoice import CosyVoice2; print(torch.__version__, torch.cuda.is_available())",
     },
     "llm": {
-        "name": "LLM 실행 도구 (모든 LLM이 같이 써요)",
+        "name": "LLM 실행 도구 (모든 LLM이 같이 씁니다)",
         "gb": 6,
         # versions llama.cpp's GGUF converter is tested with (its requirements-convert_hf_to_gguf.txt);
         # the converter and its gguf library come from llama.cpp at a fixed commit

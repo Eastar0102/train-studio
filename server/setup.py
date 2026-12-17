@@ -70,26 +70,26 @@ def checks(gpu, engines):
     out = []
     if not gpu:
         out.append({"id": "gpu", "state": "warn", "title": "그래픽카드",
-                    "detail": "NVIDIA 그래픽카드를 찾지 못했어요. 학습은 어렵고, 빠른 복제와 데이터 정리는 느리지만 할 수 있어요."})
+                    "detail": "NVIDIA 그래픽카드를 찾지 못했습니다. 학습은 어렵고, 빠른 복제와 데이터 정리는 느리지만 할 수 있습니다."})
     else:
         ok = gpu["total_gb"] >= 7.5
         out.append({"id": "gpu", "state": "ok" if ok else "warn", "title": "그래픽카드",
                     "detail": f"{gpu['name']} · {gpu['total_gb']}GB"
-                              + ("" if ok else " · 학습에는 8GB 이상을 권해요. 고급 설정에서 batch를 줄이면 될 수도 있어요.")})
+                              + ("" if ok else " · 학습에는 8GB 이상을 권합니다. 고급 설정에서 batch를 줄이면 될 수도 있습니다.")})
     free = shutil.disk_usage(config.HOME).free / 1024 ** 3
     out.append({"id": "disk", "state": "ok" if free >= 20 else "warn", "title": "저장 공간",
-                "detail": f"{free:.0f}GB 남음" + ("" if free >= 20 else " · 학습 한 번에 3GB 정도, GPT-SoVITS 설치에 20GB 정도가 필요해요.")})
+                "detail": f"{free:.0f}GB 남음" + ("" if free >= 20 else " · 학습 한 번에 3GB 정도, GPT-SoVITS 설치에 20GB 정도가 필요합니다.")})
     gsv = next((e for e in engines if e["id"] == "gpt_sovits"), None)
     if gsv:
         out.append({"id": "gpt_sovits", "state": "ok" if gsv["ready"] else "todo", "title": "GPT-SoVITS",
                     "detail": (s["engines"]["gpt_sovits"].get("path") or "") if gsv["ready"]
                     else gsv["note"] if s["engines"]["gpt_sovits"].get("path")
-                    else "아직 연결하지 않았어요. 학습과 빠른 복제에 필요해요."})
+                    else "아직 연결하지 않았습니다. 학습과 빠른 복제에 필요합니다."})
     wm = s.get("whisper_model", "")
     cached = whisper_cached(wm)
     out.append({"id": "whisper", "state": "ok" if cached else "warn", "title": "받아쓰기 모델",
-                "detail": "내려받아 둠" if cached else "처음 데이터를 정리할 때 자동으로 내려받아요 (약 1.6GB, 몇 분 걸려요)."})
+                "detail": "내려받아 둠" if cached else "처음 데이터를 정리할 때 자동으로 내려받습니다 (약 1.6GB, 몇 분 걸립니다)."})
     has_ff = bool(shutil.which("ffmpeg"))
     out.append({"id": "ffmpeg", "state": "ok" if has_ff else "warn", "title": "ffmpeg (선택)",
-                "detail": "있음" if has_ff else "없어도 돼요. 있으면 mp3·m4a 변환이 더 빠르고 안정적이에요."})
+                "detail": "있음" if has_ff else "없어도 됩니다. 있으면 mp3·m4a 변환이 더 빠르고 안정적입니다."})
     return out

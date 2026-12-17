@@ -4,18 +4,18 @@
 // ------------------------------------------------------------------ metrics & report
 // What each curve means, in words a first-time user can follow. Technical name kept for experts.
 const METRIC = {
-  sovits_mel: { label: '음색 차이', tech: 'SoVITS mel 손실', hint: '만든 소리가 원래 목소리와 얼마나 다른지예요. 낮을수록 좋아요.', low: true },
-  gpt_loss: { label: '말투 오차', tech: 'GPT 손실', hint: '다음에 올 소리를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
-  gpt_acc: { label: '말투 정확도', tech: 'GPT top-3 정확도', hint: '다음 소리를 세 번 안에 맞히는 비율이에요. 높을수록 좋아요.', pct: true },
-  loss: { label: '오차', tech: 'loss', hint: '학습이 잘될수록 낮아져요.', low: true },
-  acc: { label: '정확도', tech: 'accuracy', hint: '학습이 잘될수록 높아져요.', pct: true },
-  cer: { label: '틀린 글자 비율', tech: 'CER', hint: '학습에 쓰지 않은 시험 문장을 받아썼을 때 틀린 글자의 비율이에요. 낮을수록 좋아요. 맨 앞 점이 학습 전이에요.', low: true, pct: true },
-  xtts_mel: { label: '소리 예측 오차', tech: 'XTTS mel 손실', hint: '내 목소리의 다음 소리를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
-  xtts_text: { label: '문장 예측 오차', tech: 'XTTS text 손실', hint: '문장을 얼마나 틀리게 예상하는지예요. 크게 오르지만 않으면 돼요.', low: true },
-  xtts_val: { label: '처음 보는 문장 오차', tech: '시험 문장 mel 손실', hint: '학습에 쓰지 않은 문장으로 잰 오차예요. 다시 오르기 시작하면 너무 많이 학습한 거예요. 맨 앞 점이 학습 전이에요.', low: true },
-  stt_loss: { label: '오차', tech: 'loss', hint: '학습 문장의 정답 글자를 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
-  llm_loss: { label: '답변 예상 오차', tech: 'LLM 학습 손실', hint: '학습하는 대화의 내 답을 얼마나 틀리게 예상하는지예요. 낮을수록 좋아요.', low: true },
-  llm_val: { label: '처음 보는 대화 오차', tech: '시험 대화 손실', hint: '학습에 쓰지 않은 대화로 잰 오차예요. 다시 오르기 시작하면 학습한 대화만 외우는 거예요. 맨 앞 점이 학습 전이에요.', low: true },
+  sovits_mel: { label: '음색 차이', tech: 'SoVITS mel 손실', hint: '만든 소리가 원래 목소리와 얼마나 다른지입니다. 낮을수록 좋음.', low: true },
+  gpt_loss: { label: '말투 오차', tech: 'GPT 손실', hint: '다음에 올 소리를 얼마나 틀리게 예상하는지입니다. 낮을수록 좋음.', low: true },
+  gpt_acc: { label: '말투 정확도', tech: 'GPT top-3 정확도', hint: '다음 소리를 세 번 안에 맞히는 비율입니다. 높을수록 좋음.', pct: true },
+  loss: { label: '오차', tech: 'loss', hint: '학습이 잘될수록 낮아집니다.', low: true },
+  acc: { label: '정확도', tech: 'accuracy', hint: '학습이 잘될수록 높아집니다.', pct: true },
+  cer: { label: '틀린 글자 비율', tech: 'CER', hint: '학습에 쓰지 않은 시험 문장을 받아썼을 때 틀린 글자의 비율입니다. 낮을수록 좋음. 맨 앞 점이 학습 전입니다.', low: true, pct: true },
+  xtts_mel: { label: '소리 예측 오차', tech: 'XTTS mel 손실', hint: '내 목소리의 다음 소리를 얼마나 틀리게 예상하는지입니다. 낮을수록 좋음.', low: true },
+  xtts_text: { label: '문장 예측 오차', tech: 'XTTS text 손실', hint: '문장을 얼마나 틀리게 예상하는지입니다. 크게 오르지 않으면 정상.', low: true },
+  xtts_val: { label: '처음 보는 문장 오차', tech: '시험 문장 mel 손실', hint: '학습에 쓰지 않은 문장으로 잰 오차입니다. 다시 오르기 시작하면 너무 많이 학습한 것입니다. 맨 앞 점이 학습 전입니다.', low: true },
+  stt_loss: { label: '오차', tech: 'loss', hint: '학습 문장의 정답 글자를 얼마나 틀리게 예상하는지입니다. 낮을수록 좋음.', low: true },
+  llm_loss: { label: '답변 예상 오차', tech: 'LLM 학습 손실', hint: '학습하는 대화의 내 답을 얼마나 틀리게 예상하는지입니다. 낮을수록 좋음.', low: true },
+  llm_val: { label: '처음 보는 대화 오차', tech: '시험 대화 손실', hint: '학습에 쓰지 않은 대화로 잰 오차입니다. 다시 오르기 시작하면 학습한 대화만 외우는 것입니다. 맨 앞 점이 학습 전입니다.', low: true },
 };
 const SETTING = [
   ['version', '엔진'], ['gpu_name', '그래픽카드'], ['lang', '언어'],
@@ -44,7 +44,7 @@ function chartSvg(id) {
   const { key, pts } = CHARTS[id];
   const meta = METRIC[key] || { label: key };
   const W = 340, H = 132, L = 46, R = 10, T = 10, B = 20;
-  if (pts.length < 2) return `<div class="empty small" style="height:${H}px;display:grid;place-items:center">점이 더 쌓이면 그래프가 그려져요</div>`;
+  if (pts.length < 2) return `<div class="empty small" style="height:${H}px;display:grid;place-items:center">점이 더 쌓이면 그래프가 그려집니다</div>`;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
   let y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -91,7 +91,7 @@ function metricCard(id, key, pts, sum) {
   return `<div class="metric">
     <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap"><b>${meta.label}</b><span class="small" style="font-size:11px">${meta.tech}</span>
       <span class="metric-now">${fmtNum(now, meta.pct)}</span></div>
-    <div class="small">${meta.hint}${pts.length > 8 ? ' 진한 선은 흐름, 연한 선은 매 단계 값이에요.' : ''}</div>
+    <div class="small">${meta.hint}${pts.length > 8 ? ' 진한 선은 흐름, 연한 선은 매 단계 값입니다.' : ''}</div>
     <div class="chart" data-chart="${id}">${chartSvg(id)}</div>
     ${rows ? `<details class="small"><summary>숫자로 보기</summary><table class="kv"><tr><th>학습 단계</th><th>값</th></tr>${rows}</table></details>` : ''}</div>`;
 }
@@ -133,9 +133,9 @@ function reportView(rep, prefix) {
     const rel = s.first ? Math.abs(diff / s.first) * 100 : 0;
     const better = m.low ? diff < 0 : diff > 0;
     const flat = rel < 1;
-    const word = flat ? '거의 그대로예요' : better ? '좋아졌어요' : '나빠졌어요';
+    const word = flat ? '거의 그대로입니다' : better ? '좋아졌습니다' : '나빠졌습니다';
     const amount = m.pct ? `${Math.abs(diff * 100).toFixed(1)}%p` : `${rel.toFixed(0)}%`;
-    return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column"><b style="font-weight:500">${m.label}</b><span class="small">${m.low ? '낮을수록 좋아요' : '높을수록 좋아요'}</span></span>
+    return `<div class="listrow"><span style="flex:1;display:flex;flex-direction:column"><b style="font-weight:500">${m.label}</b><span class="small">${m.low ? '낮을수록 좋음' : '높을수록 좋음'}</span></span>
       <span class="small" style="font-variant-numeric:tabular-nums">${fmtNum(s.first, m.pct)} → <b style="color:var(--ink)">${fmtNum(s.last, m.pct)}</b></span>
       <span class="pill ${flat ? '' : better ? 'ok' : 'warn'}">${flat ? '' : better ? '▲ ' : '▼ '}${flat ? word : `${amount} ${word}`}</span></div>`;
   }).join('');
@@ -145,9 +145,9 @@ function reportView(rep, prefix) {
   const settings = SETTING.filter(([k]) => st[k] != null && st[k] !== '').map(([k, l]) =>
     `<tr><th>${l}</th><td>${esc(shown(st[k]))}${mine.has(k) ? ' <span class="small">직접 정함</span>' : ''}</td></tr>`).join('');
   const when = rep.started ? new Date(rep.started * 1000).toLocaleString('ko-KR') : '';
-  return `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 결과</h2><span class="small">${when}${rep.status !== 'done' ? ' · 끝까지 하지 못했어요' : ''}</span></div>
+  return `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 결과</h2><span class="small">${when}${rep.status !== 'done' ? ' · 끝까지 하지 못했습니다' : ''}</span></div>
     <div class="tiles">${tiles.map(([k, v]) => `<div class="tile"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
-    ${changes ? `<div><h3>얼마나 좋아졌나요</h3><div class="small" style="margin-bottom:6px">학습 처음과 끝 몇 단계의 평균을 비교했어요. 숫자는 참고용이고, 실제 품질은 직접 들어보는 게 가장 정확해요.</div>${changes}</div>` : ''}
+    ${changes ? `<div><h3>학습 전후 변화</h3><div class="small" style="margin-bottom:6px">학습 처음과 끝 몇 단계의 평균을 비교했습니다. 숫자는 참고용이고, 실제 품질은 직접 들어보는 게 가장 정확합니다.</div>${changes}</div>` : ''}
     ${metricGrid(prefix, rep.metrics || {}, rep.summary)}
     <div class="row" style="gap:24px">
       ${stages ? `<div style="flex:1 1 280px"><h3>단계별 시간</h3>${stages}</div>` : ''}
@@ -163,13 +163,13 @@ function adviceView(m) {
   if (m.eval_job && !m.evaluation) {
     const pct = ej ? Math.floor(ej.pct) : 0;
     return `<section class="card"><h2>추천 만드는 중</h2>
-      <div class="small">학습에 쓰지 않은 문장을 중간 결과마다 읽혀 보고, 발음이 또렷한지와 목소리가 얼마나 닮았는지 재고 있어요. 1~2분쯤 걸려요.</div>
+      <div class="small">학습에 쓰지 않은 문장을 중간 결과마다 읽혀 보고, 발음이 또렷한지와 목소리가 얼마나 닮았는지 재고 있습니다. 1~2분쯤 걸립니다.</div>
       <div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="점검 진행률"><i style="width:${pct}%"></i></div>
       <div class="small">${esc(ej ? ej.stage : '기다리는 중')} · ${pct}%</div></section>`;
   }
   const ev = m.evaluation;
-  if (!ev) return m.checkpoints && m.checkpoints.length ? `<section class="card"><h2>어디서 멈출지</h2><div class="small">중간 결과를 점검해서 더 학습할지, 이전 결과가 나은지 알려 드려요.</div><div><button class="btn primary" data-act="reEval" data-arg="${m.id}">점검하고 추천 받기</button></div></section>` : '';
-  if (ev.error) return `<section class="card"><h2>추천을 만들지 못했어요</h2><div class="small">${esc(ev.error)}</div><div><button class="btn" data-act="reEval" data-arg="${m.id}">다시 점검하기</button></div></section>`;
+  if (!ev) return m.checkpoints && m.checkpoints.length ? `<section class="card"><h2>어디서 멈출지</h2><div class="small">중간 결과를 점검해서 더 학습할지, 이전 결과가 나은지 판단합니다.</div><div><button class="btn primary" data-act="reEval" data-arg="${m.id}">점검하고 추천 받기</button></div></section>` : '';
+  if (ev.error) return `<section class="card"><h2>추천을 만들지 못했습니다</h2><div class="small">${esc(ev.error)}</div><div><button class="btn" data-act="reEval" data-arg="${m.id}">다시 점검하기</button></div></section>`;
   const ad = ev.advice || {};
   const pref = m.preferred || null;
   const icon = { earlier: '↩', more: '↗', done: '✓' }[ad.kind] || 'ⓘ';
@@ -200,7 +200,7 @@ function adviceView(m) {
         ${(ad.detail || []).map((x) => `<div>${esc(x)}</div>`).join('')}</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${actions.join('')}</div>
     <details ${S.showEvalTable ? 'open' : ''}><summary class="small" data-act="toggleEvalTable" style="cursor:pointer">중간 결과별 점검 점수 보기</summary>
-      <div class="small" style="margin:8px 0">학습에 쓰지 않은 문장 ${ev.sentences.length}개를 읽혔어요. <b>발음 정확도</b>는 받아쓰기로 들은 글자가 원래 문장과 얼마나 같은지, <b>닮은 정도</b>는 학습한 녹음과 목소리가 얼마나 비슷한지예요. 둘 다 높을수록 좋아요.</div>
+      <div class="small" style="margin:8px 0">학습에 쓰지 않은 문장 ${ev.sentences.length}개를 읽혔습니다. <b>발음 정확도</b>는 받아쓰기로 들은 글자가 원래 문장과 얼마나 같은지, <b>닮은 정도</b>는 학습한 녹음과 목소리가 얼마나 비슷한지입니다. 둘 다 높을수록 좋음.</div>
       <div style="overflow-x:auto"><table class="kv evtable"><tr><th>중간 결과</th><th class="num">발음 정확도</th><th class="num">닮은 정도</th><th>들어보기</th><th></th></tr>${rows}</table></div></details>
     ${(ad.notes || []).length ? `<ul class="small notes">${ad.notes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
   </section>`;
@@ -211,7 +211,7 @@ function trainProgress() {
   const done = j.status === 'done', failed = j.status === 'failed', canceled = j.status === 'canceled';
   const finished = done || failed || canceled;
   const rep = finished ? (S.models.find((x) => x.id === j.meta.model_id) || {}).report : null;
-  const title = done ? '학습 완료' : failed ? '학습이 멈췄어요' : canceled ? '학습을 중단했어요' : j.status === 'paused' ? '일시정지됨' : j.status === 'queued' ? '순서를 기다리는 중' : '목소리를 익히는 중';
+  const title = done ? '학습 완료' : failed ? '학습이 멈췄습니다' : canceled ? '학습을 중단했습니다' : j.status === 'paused' ? '일시정지됨' : j.status === 'queued' ? '순서를 기다리는 중' : '목소리를 익히는 중';
   const eng = engineById((j.meta && j.meta.engine) || effEngineId());
   const stages = ((eng && eng.stages) || [['준비', 0, 10], ['학습', 10, 100]]).map(([l, a, b]) => {
     const st = j.pct >= b ? 'done' : j.pct > a ? 'run' : '';
@@ -223,14 +223,14 @@ function trainProgress() {
       <button class="round" data-act="playCk" data-arg="${esc(name)}" aria-label="${esc(name)} 듣기">${S.playing === key ? I.pause : I.play}</button>
       <span style="flex:1">${name === '최종' ? '최종 결과' : esc(name) + ' 지점'}</span>
       <span class="small">${S.playing === key + ':loading' ? '만드는 중…' : S.playing === key ? '재생 중' : '들을 수 있음'}</span></div>`;
-  }).join('') || `<div class="empty small">${done || failed || canceled ? '저장된 중간 결과가 없어요' : '첫 중간 결과가 저장되면 여기에 나타나요'}</div>`;
+  }).join('') || `<div class="empty small">${done || failed || canceled ? '저장된 중간 결과가 없습니다' : '첫 중간 결과가 저장되면 여기에 나타납니다'}</div>`;
   return `<div class="row"><section class="card col-main">
       <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>${title}</h2><span class="small">${done || failed || canceled ? '' : esc(j.stage) + ' · ' + fmtEta(j.eta_sec)}</span></div>
       <div class="pct"><b>${Math.floor(j.pct)}</b><span>%</span></div>
       <div class="bar big ${done ? 'full' : ''}" role="progressbar" aria-valuenow="${Math.floor(j.pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="학습 진행률"><i style="width:${j.pct}%"></i></div>
       <div style="display:flex;flex-direction:column;gap:10px">${stages}</div>
       ${!done && !failed && !canceled ? liveTiles(j) : ''}
-      ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났어요. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기</button></div>` : ''}
+      ${done ? `<div class="banner">${I.checkW}<span style="flex:1 1 200px;font-weight:500">학습이 끝났습니다. 이제 내 목소리로 말하게 해 보세요.</span><button class="btn ok" data-act="toTry" data-arg="${j.meta.model_id}">써보기</button></div>` : ''}
       ${failed ? `<div class="banner bad"><span style="flex:1">${esc(j.error || '알 수 없는 문제')}</span>${resumeBtn(j)}<button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${canceled ? `<div class="row" style="gap:8px">${resumeBtn(j)}<button class="btn" data-act="resetTrain">설정으로 돌아가기</button></div>` : ''}
       ${!done && !failed && !canceled ? `<div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -238,19 +238,19 @@ function trainProgress() {
         ${j.status === 'paused' ? '<button class="btn primary" style="height:44px" data-act="jobAct" data-arg="resume">계속하기</button>' : ''}
         <button class="btn danger" data-act="jobAct" data-arg="cancel">중단하기</button></div>` : ''}
       <div><button class="btn ghost sm" style="padding:0" data-act="toggleLog">${S.showLog ? '▾' : '▸'} 자세한 기록 보기</button>
-        ${S.showLog ? `<div class="log" style="margin-top:8px">${esc(j.log_tail.join('\n')) || '아직 기록이 없어요'}</div>` : ''}</div>
+        ${S.showLog ? `<div class="log" style="margin-top:8px">${esc(j.log_tail.join('\n')) || '아직 기록이 없습니다'}</div>` : ''}</div>
     </section>
     <aside class="card tight col-side"><h2>중간 결과</h2>
-      <p class="sub" style="margin:0">학습 중간에 저장된 목소리를 미리 들어볼 수 있어요. 충분히 좋으면 일찍 멈춰도 돼요.</p>${cks}</aside></div>
-    ${finished ? adviceView(S.models.find((x) => x.id === j.meta.model_id)) + reportView(rep, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 그래프</h2><span class="small">1초마다 새로 그려요 · 그래프 위에 마우스를 올리면 값이 보여요</span></div>
-      ${metricGrid('l-', j.metrics || {}) || '<div class="empty small">데이터 분석이 끝나고 학습이 시작되면 그래프가 여기에 그려져요.</div>'}</section>`}`;
+      <p class="sub" style="margin:0">학습 중간에 저장된 목소리를 미리 들어볼 수 있습니다. 충분하면 일찍 멈춰도 됩니다.</p>${cks}</aside></div>
+    ${finished ? adviceView(S.models.find((x) => x.id === j.meta.model_id)) + reportView(rep, 'r-') : `<section class="card"><div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><h2>학습 그래프</h2><span class="small">1초마다 새로 그립니다 · 그래프 위에 마우스를 올리면 값이 보입니다</span></div>
+      ${metricGrid('l-', j.metrics || {}) || '<div class="empty small">데이터 분석이 끝나고 학습이 시작되면 그래프가 여기에 그려집니다.</div>'}</section>`}`;
 }
 
 function step4() {
   const m = S.models.find((x) => x.id === S.active);
   if (!m) {
     const ready = S.models.filter((x) => x.status === 'ready' && x.source !== 'imported' && kindOf(x) === 'tts');
-    return `<section class="card"><h2>써볼 모델</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc(engineById(x.engine)?.name || x.engine)}</span></span><button class="btn sm" data-act="toTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 모델이 없어요. 1단계부터 시작해 주세요.</div>'}</section>`;
+    return `<section class="card"><h2>써볼 모델</h2>${ready.length ? ready.map((x) => `<div class="listrow"><span style="flex:1"><b>${esc(x.name)}</b> <span class="small">${esc(engineById(x.engine)?.name || x.engine)}</span></span><button class="btn sm" data-act="toTry" data-arg="${x.id}">고르기</button></div>`).join('') : '<div class="empty">아직 만든 모델이 없습니다. 1단계부터 시작해 주세요.</div>'}</section>`;
   }
   const speeds = [[0.8, '느리게'], [1.0, '보통'], [1.2, '빠르게']].map(([v, l]) =>
     `<button class="chip ${S.speed === v ? 'on' : ''}" aria-pressed="${S.speed === v}" data-act="speed" data-arg="${v}">${l}</button>`).join('');
@@ -271,7 +271,7 @@ function step4() {
   const repBlock = m.report ? `<div><button class="btn ghost sm" style="padding:0" data-act="toggleReport" aria-expanded="${S.showReport}">${S.showReport ? '▾' : '▸'} 학습 결과 보기 (설정 · 지표)</button></div>${S.showReport ? reportView(m.report, 'm-') : ''}` : '';
   return `${adviceView(m)}<div class="row"><section class="card col-main">
       <div><h2>${esc(m.name)}</h2><div class="small">${esc(engineById(m.engine)?.name || m.engine)}으로 만든 ${esc(src)}</div></div>
-      ${isDemo ? `<div class="note"><span style="color:var(--accent)">${I.info}</span><span>데모 엔진은 진짜 목소리 대신 흐름 확인용 소리를 만들어요. 체크포인트가 뒤로 갈수록 소리가 깨끗해져요.</span></div>` : ''}
+      ${isDemo ? `<div class="note"><span style="color:var(--accent)">${I.info}</span><span>데모 엔진은 진짜 목소리 대신 흐름 확인용 소리를 만듭니다. 체크포인트가 뒤로 갈수록 소리가 깨끗해집니다.</span></div>` : ''}
       <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)">읽을 문장
         <textarea class="field" id="speak-text" rows="3" maxlength="500" data-input="text" data-enter="generate">${esc(S.text)}</textarea>
         <span class="small" id="speak-count" style="align-self:flex-end">${S.text.length} / 500자 · Ctrl+Enter로 바로 만들기</span></label>
@@ -287,7 +287,7 @@ function step4() {
       <section class="card tight"><h2>다른 곳에서 쓰기</h2>
         <button class="btn" style="justify-content:flex-start" data-act="reveal">${I.folder}만든 음성 폴더 열기</button>
         ${m.engine === 'gpt_sovits' && m.source !== 'imported' ? `<button class="btn" style="justify-content:flex-start" data-act="exportModel" data-arg="${m.id}">${I.folder}모델 파일 내보내기</button>
-        <p class="small">지금 쓰는 결과의 가중치와 참고 음성을 zip 하나로 묶어요. GPT-SoVITS 웹 UI나 API에 바로 넣을 수 있고, 사용법이 함께 들어가요.</p>` : ''}
+        <p class="small">지금 쓰는 결과의 가중치와 참고 음성을 zip 하나로 묶습니다. GPT-SoVITS 웹 UI나 API에 바로 넣을 수 있고, 사용법이 함께 들어갑니다.</p>` : ''}
         ${m.status === 'ready' ? apiBox(m) : ''}</section>
     </aside></div>
   ${repBlock}
@@ -303,15 +303,15 @@ wav = requests.post("${base}/v1/tts", json={"model": "${m.id}", "text": "안녕�
 open("out.wav", "wb").write(wav)`;
   S.apiSnippets = { url, py };
   return `<details class="apibox" ${S.showApi ? 'open' : ''}><summary>다른 프로그램에서 부르기</summary>
-    <p class="small">학습 스튜디오가 켜져 있는 동안 이 PC의 다른 프로그램이나 스크립트에서 이 목소리로 말하게 할 수 있어요. 다른 웹사이트에서는 부를 수 없어요.</p>
+    <p class="small">학습 스튜디오가 켜져 있는 동안 이 PC의 다른 프로그램이나 스크립트에서 이 목소리로 말하게 할 수 있습니다. 다른 웹사이트에서는 부를 수 없습니다.</p>
     <div class="snip"><div class="row"><b>주소창에서 바로 듣기</b><button class="btn ghost sm" data-act="copySnippet" data-arg="url">복사</button></div><code>${esc(url)}</code></div>
     <div class="snip"><div class="row"><b>Python</b><button class="btn ghost sm" data-act="copySnippet" data-arg="py">복사</button></div><pre>${esc(py)}</pre></div>
-    <p class="small">모델 이름이나 id(<code>${esc(m.id)}</code>)로 불러요. <code>speed</code>(0.5~2), <code>checkpoint</code>(중간 결과 이름)도 줄 수 있어요. 쓸 수 있는 모델 목록: <code>${esc(base)}/v1/models</code></p></details>`;
+    <p class="small">모델 이름이나 id(<code>${esc(m.id)}</code>)로 부릅니다. <code>speed</code>(0.5~2), <code>checkpoint</code>(중간 결과 이름)도 줄 수 있습니다. 쓸 수 있는 모델 목록: <code>${esc(base)}/v1/models</code></p></details>`;
 }
 
 function ttsPage() {
   const body = [step1, step2, step3, step4][S.step - 1]();
   return `<div class="pagehead"><h1>목소리 모델 (TTS)</h1>
-    <p class="lead">녹음 파일로 그 목소리로 말하는 모델을 만들어요.</p></div>
+    <p class="lead">녹음 파일로 그 목소리로 말하는 모델을 만듭니다.</p></div>
     ${stepper()}${body}`;
 }

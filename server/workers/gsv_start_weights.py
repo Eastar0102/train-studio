@@ -39,7 +39,7 @@ class _Unpickler(pickle.Unpickler):
             return super().find_class(module, name)
         if name == "HParams":
             return _Settings
-        raise pickle.UnpicklingError(f"허용하지 않는 항목이 들어 있어요: {module}.{name}")
+        raise pickle.UnpicklingError(f"허용하지 않는 항목이 들어 있습니다: {module}.{name}")
 
 
 _safe_pickle = types.SimpleNamespace(Unpickler=_Unpickler, load=lambda f, **kw: _Unpickler(f, **kw).load(),

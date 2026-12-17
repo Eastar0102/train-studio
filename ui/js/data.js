@@ -47,8 +47,8 @@ async function pollJobs() {
     if (['done', 'failed', 'canceled'].includes(job.status)) {
       delete S.prepJobs[dsId];
       await refreshDatasets();
-      if (job.status === 'done') { await loadClips(dsId); toast('정리가 끝났어요. 노란색 표시만 확인해 주세요.'); }
-      else toast(job.error || '정리하지 못했어요');
+      if (job.status === 'done') { await loadClips(dsId); toast('정리가 끝났습니다. 노란색 표시만 확인해 주세요.'); }
+      else toast(job.error || '정리하지 못했습니다');
     }
   }
   if (S.trainJob && ['queued', 'running', 'paused'].includes(S.trainJob.status)) {
@@ -95,8 +95,8 @@ async function pollJobs() {
     if (!job) continue;
     S.llm.gguf[m.id] = job;
     changed = true;
-    if (job.status === 'done') { await refreshModels(); toast('GGUF 파일을 만들었어요.'); }
-    else if (job.status === 'failed') toast(job.error || 'GGUF 파일을 만들지 못했어요');
+    if (job.status === 'done') { await refreshModels(); toast('GGUF 파일을 만들었습니다.'); }
+    else if (job.status === 'failed') toast(job.error || 'GGUF 파일을 만들지 못했습니다');
   }
   for (const d of S.llm.data || []) {   // documents: question-answer pairs being written
     const j = d.qa_job;
@@ -109,8 +109,8 @@ async function pollJobs() {
       await refreshLlmData();
       delete S.llm.samples[d.id];
       if (S.llm.step === 2) await llmLoadSamples();
-      if (job.status === 'done') toast(`‘${d.name}’ 문서로 문답을 만들었어요. 미리 보기에서 확인해 주세요.`);
-      else if (job.status === 'failed') toast(job.error || '문답을 만들지 못했어요');
+      if (job.status === 'done') toast(`‘${d.name}’ 문서로 문답을 만들었습니다. 미리 보기에서 확인해 주세요.`);
+      else if (job.status === 'failed') toast(job.error || '문답을 만들지 못했습니다');
     }
   }
   const ij = S.stt.install;
@@ -119,8 +119,8 @@ async function pollJobs() {
     if (job) {
       S.stt.install = job;
       changed = true;
-      if (job.status === 'done') { S.engines = await api('/api/engines'); toast('학습 도구를 설치했어요. 이제 받아쓰기 모델을 학습할 수 있어요.'); }
-      else if (job.status === 'failed') toast(job.error || '설치하지 못했어요');
+      if (job.status === 'done') { S.engines = await api('/api/engines'); toast('학습 도구를 설치했습니다. 이제 받아쓰기 모델을 학습할 수 있습니다.'); }
+      else if (job.status === 'failed') toast(job.error || '설치하지 못했습니다');
     }
   }
   if ((S.mfiles || []).some((f) => f.job)) {
@@ -131,8 +131,8 @@ async function pollJobs() {
       if (S.mfiles.some((f) => f.job && f.job.id === id)) continue;
       const job = await api(`/api/jobs/${id}`).catch(() => null);
       if (!job) continue;
-      if (job.status === 'done') { toast(`${job.title.replace('모델 파일 받기: ', '')} 파일을 모두 받았어요.`); S.engines = await api('/api/engines'); }
-      else if (job.status === 'failed') toast(job.error || '받지 못했어요. 다시 누르면 이어서 받아요.');
+      if (job.status === 'done') { toast(`${job.title.replace('모델 파일 받기: ', '')} 파일을 모두 받았습니다.`); S.engines = await api('/api/engines'); }
+      else if (job.status === 'failed') toast(job.error || '받지 못했습니다. 다시 누르면 이어서 받습니다.');
     }
   }
   if ((S.envs || []).some((v) => v.job)) {
@@ -143,8 +143,8 @@ async function pollJobs() {
       if (S.envs.some((v) => v.job && v.job.id === id)) continue;
       const job = await api(`/api/jobs/${id}`).catch(() => null);
       if (!job) continue;
-      if (job.status === 'done') { toast(`${job.title.replace('실행 도구 설치: ', '')}를 설치했어요.`); S.engines = await api('/api/engines'); }
-      else if (job.status === 'failed') toast(job.error || '설치하지 못했어요. 다시 누르면 이어서 설치해요.');
+      if (job.status === 'done') { toast(`${job.title.replace('실행 도구 설치: ', '')}를 설치했습니다.`); S.engines = await api('/api/engines'); }
+      else if (job.status === 'failed') toast(job.error || '설치하지 못했습니다. 다시 누르면 이어서 설치합니다.');
     }
   }
   if (S.setup && S.setup.job) {
@@ -154,8 +154,8 @@ async function pollJobs() {
     if (!S.setup.job) {
       const job = await api(`/api/jobs/${was.id}`).catch(() => null);
       await loadAll();
-      if (job && job.status === 'done') toast('GPT-SoVITS를 설치했어요. 이제 학습할 수 있어요.');
-      else if (job && job.status === 'failed') toast(job.error || '설치하지 못했어요');
+      if (job && job.status === 'done') toast('GPT-SoVITS를 설치했습니다. 이제 학습할 수 있습니다.');
+      else if (job && job.status === 'failed') toast(job.error || '설치하지 못했습니다');
     }
   }
   for (const m of S.models) {

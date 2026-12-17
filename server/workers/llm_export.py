@@ -72,8 +72,8 @@ def merge(base, adapter_dir, dst):
         del out
     missing = set(lora) - used
     if missing:
-        fail(f"학습한 부분 {len(missing)}개를 기본 모델에서 찾지 못했어요. 자세한 기록을 확인해 주세요.")
-    print(f"학습한 층 {len(used)}개를 합쳤어요.", flush=True)
+        fail(f"학습한 부분 {len(missing)}개를 기본 모델에서 찾지 못했습니다. 자세한 기록을 확인해 주세요.")
+    print(f"학습한 층 {len(used)}개를 합쳤습니다.", flush=True)
 
 
 def main(adapter_dir, out_dir, name):
@@ -86,7 +86,7 @@ def main(adapter_dir, out_dir, name):
 
     conv = Path(os.environ.get("LLAMA_CPP") or "") / "convert_hf_to_gguf.py"
     if not conv.exists():
-        fail("GGUF 변환 도구가 없어요. 모델 받기에서 LLM 실행 도구를 다시 설치해 주세요.")
+        fail("GGUF 변환 도구가 없습니다. 모델 받기에서 LLM 실행 도구를 다시 설치해 주세요.")
     gguf = out_dir / f"{name}.gguf"
     part = out_dir / f"{name}.gguf.part"
     emit(type="progress", pct=50, stage="GGUF로 바꾸는 중")
@@ -102,7 +102,7 @@ def main(adapter_dir, out_dir, name):
             if n % 20 == 0:
                 emit(type="progress", pct=round(95 - 45 * 0.98 ** (n / 20), 1), stage="GGUF로 바꾸는 중")
     if p.wait() != 0 or not part.exists():
-        fail("GGUF로 바꾸지 못했어요. 자세한 기록을 확인해 주세요.")
+        fail("GGUF로 바꾸지 못했습니다. 자세한 기록을 확인해 주세요.")
     part.replace(gguf)
     shutil.rmtree(tmp, ignore_errors=True)
 
